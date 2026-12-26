@@ -41,6 +41,8 @@ If you use **Stereoplot** together with **GEOL-QMAPS**, please also cite the GEO
        - **Symbol size**: smaller default symbols for large datasets (5 below 300 points, 3.5 below 1,500, 2.8 above), so the contours stay legible. Saved style templates still set their own size.
        - **Font**: Arial with DejaVu Sans as fallback (no warnings when Arial is missing), with the same settings as Crustal Flow Mode and Geochemistry Plotting Tools.
        - **Colour by value**: colour the poles, lineations and great circles by a numeric field with a continuous colour ramp (**Classification** > **Colour by value**), with or without a classification. See [Colour by value](#colour-by-value).
+       - **Plot without selecting**: when no feature of the layer is selected, the **Stereoplot** button plots all its features. Settings saved for another layer are no longer applied: the layer is plotted with the standard presets for its detected data type (colour-ramp choices are kept).
+       - **Saved selections**: new **Selections** section in the plot window's panel, as in Geochemistry Plotting Tools. It recalls the selections made on the stereonet (with **◀** / **▶**), and saves them with a name and notes, kept with the layer in the QGIS project.
 
        ### Collapsible, resizable panels
        - The **Settings** window is now a dockable panel of the QGIS main window: it opens docked on the right and can be moved to any side, tabbed with other panels, floated in its own window or closed (it is also listed under *View > Panels*). Clicking the **Stereoplot Settings** button while it is open brings it to the front. The panel rebuilds itself automatically when the layer selection or the project changes, so its field lists always match the selected layers (unsaved changes are discarded when this happens).
@@ -209,7 +211,7 @@ The plugin inspects the selected layer and attempts to detect whether it contain
 > A default plotting mode is defined for each, but open the _Settings_ menu to define preferences (see below).
 
 #### 5.1.2. Select the features to plot
-Use standard QGIS selection tools (_e.g.,_ **Select Features by Area or Single Click**, **Select by Expression**, or **Select by Location**) to select the features to be plotted in the selected layer.
+Use standard QGIS selection tools (_e.g.,_ **Select Features by Area or Single Click**, **Select by Expression**, or **Select by Location**) to select the features to be plotted in the selected layer. This step is optional: when no feature of the layer is selected, all its features are plotted.
 
 > [!CAUTION]
 > The QGIS **Identify Features** tool does not create a feature selection. Use a true selection tool, such as **Select Features by Area or Single Click**, **Select by Expression**, or **Select by Location**.
@@ -244,7 +246,9 @@ The panel's four groups - **Plot Options**, **Orientation Measurement Field Assi
 
 #### 5.1.4. Generate the plot
 Click the **Stereoplot** button.
-**Stereoplot** reads the selected features, extracts recognised structural fields, applies any active filter or classification, and opens the plot window from which further styling and export functionalities are available.
+**Stereoplot** reads the selected features (or all the layer's features if none is selected), extracts recognised structural fields, applies any active filter or classification, and opens the plot window from which further styling and export functionalities are available.
+
+The settings saved in **Stereoplot Settings** apply to the layer they were saved for. For any other layer, clicking **Stereoplot** directly plots it with the standard presets for its detected data type (poles or lineations with Kamb contours, no classification or filter), keeping only your colour-ramp choices. Open the settings and click **Update Settings and Plot** to configure that layer.
 
 ---
 
@@ -468,6 +472,8 @@ To select data interactively:
 2. Click on an individual pole or lineation, or click and drag with the left mouse button to draw a freehand **lasso selection**, allowing multiple measurements to be selected in a single operation. Release the mouse button to validate the selection.
 3. Hold **Ctrl** while clicking or drawing another lasso selection to add features from the current selection.
 6. Selected features are surounded by a red halo and are automatically highlighted/selected in the source QGIS layer and attribute table.
+
+**Saving selections:** the **Selections** section of the plot window's panel lists the selections made on the stereonet during the session (the most recent 30). Pick one, or step through them with **◀** / **▶**, to select those features again on the plot and in the layer. **Save…** gives the current selection a name and notes; saved selections (marked ★) are kept with the layer in the QGIS project and are listed in every later plot of that layer. **Delete** removes the selection shown in the list; the features stay selected.
 
 _a - All bedding measurements plotted, whose poles define a girdle (i.e., a fold of axis β = 33/347), are selected in QGIS, and thus highlighted in the map canvas_
 ![InteractiveDataSelection1](InteractiveDataSelection1.PNG)

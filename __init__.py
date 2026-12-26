@@ -44,6 +44,7 @@ from qgis.core import QgsProject
 from math import asin,sin,degrees,radians,cos,tan,atan
 import json
 import re
+from datetime import datetime
 
 from .colour_scales import get_cmap, populate_ramp_combo, value_colour_bar, value_colours
 
@@ -304,6 +305,9 @@ class StereonetSettingsDialog(QWidget):
         'manualTrendField': None,
         'manualPlungeField': None,
     }
+    # Kept when the saved settings belong to another layer (see contourPlot).
+    _RAMP_PREFERENCES = ('contourColourRamp', 'contourRampReverse',
+                         'colourByRamp', 'colourByReverse', 'colourByLog')
 
     def __init__(self, parent=None, config_path=None, detected_data_type=None,
                  selected_layers=None, kinematics_candidate_fields=None,
@@ -2303,6 +2307,209 @@ class Stereonet:
         else:
             panel.layout().addWidget(filter_section)
 
+    # ------------------------------------------------------------------
+    # Selection history (recall earlier selections made on the stereonet)
+    # ------------------------------------------------------------------
+    # An entry is {'name': str, 'notes': str, 'fids': {layer id: [fid]},
+    # 'saved': bool}. Every selection made on a stereonet adds one for the
+    # session (per set of plotted layers); saved ones (named by the user) are
+    # also kept on each layer as a custom property, so in the QGIS project.
+
+    SAVED_SELECTIONS_PROPERTY = 'stereoplot/saved_selections'
+    MAX_UNSAVED_SELECTIONS = 30
+
+    @classmethod
+    def _saved_selection_items(cls, layer):
+        try:
+            items = json.loads(layer.customProperty(cls.SAVED_SELECTIONS_PROPERTY) or '[]')
+        except (TypeError, ValueError):
+            return []
+        return [item for item in items if isinstance(item, dict)] if isinstance(items, list) else []
+
+    def _selection_entries(self, layers):
+        """Saved selections of `layers` (merged by name), then this session's."""
+        entries, by_name = [], {}
+        for layer in layers:
+            for item in self._saved_selection_items(layer):
+                name = str(item.get('name', ''))
+                entry = by_name.get(name)
+                if entry is None:
+                    entry = by_name[name] = {'name': name, 'notes': str(item.get('notes', '')),
+                                             'fids': {}, 'saved': True}
+                    entries.append(entry)
+                entry['fids'][layer.id()] = [int(fid) for fid in item.get('fids', [])]
+        return entries + self._unsaved_selections(layers)
+
+    def _unsaved_selections(self, layers):
+        history = self.__dict__.setdefault('_selection_history', {})
+        return history.setdefault('|'.join(sorted(layer.id() for layer in layers)), [])
+
+    def _store_saved_selection(self, layers, entry, remove=False):
+        """Write (or remove) a saved selection on each layer it covers."""
+        for layer in layers:
+            items = [item for item in self._saved_selection_items(layer)
+                     if str(item.get('name', '')) != entry['name']]
+            fids = entry['fids'].get(layer.id())
+            if fids and not remove:
+                items.append({'name': entry['name'], 'notes': entry['notes'], 'fids': fids})
+            layer.setCustomProperty(self.SAVED_SELECTIONS_PROPERTY, json.dumps(items))
+        QgsProject.instance().setDirty(True)
+
+    def _add_selection_section(self, fig, layers, restore_callback):
+        """Add the "Selections" section to the plot's category panel: recall
+        the selections made on the stereonet (session history, ◀ / ▶), save
+        the current one with a name and notes (kept with the layers in the
+        project), or delete one. `restore_callback(fids_by_layer_id)` selects
+        an entry again. Returns record(fids_by_layer_id), to be called for
+        every new selection made on the plot (None without a Qt panel)."""
+        controls = getattr(self, '_category_controls', None)
+        panel = controls.get('panel') if controls else None
+        if panel is None or panel.layout() is None or not layers:
+            return None
+        shown = {'entries': []}
+
+        group = QWidget(panel)
+        layout = QVBoxLayout(group)
+        caption = QLabel(
+            "Selections made on this stereonet (lasso, click or shift-click). Pick one to "
+            "select those features again; saved selections are kept with the layer in "
+            "the QGIS project.", group)
+        caption.setWordWrap(True)
+        layout.addWidget(caption)
+        combo = QComboBox(group)
+        combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        combo.setMinimumContentsLength(12)
+        combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        previous_btn = QToolButton(group)
+        previous_btn.setText('◀')
+        previous_btn.setToolTip('Go back to the previous selection')
+        next_btn = QToolButton(group)
+        next_btn.setText('▶')
+        next_btn.setToolTip('Go forward to the next selection')
+        row = QHBoxLayout()
+        row.addWidget(combo, 1)
+        row.addWidget(previous_btn)
+        row.addWidget(next_btn)
+        layout.addLayout(row)
+        save_btn = QPushButton('Save…', group)
+        save_btn.setToolTip('Give the current selection a name and notes, kept with the layer '
+                            'in the QGIS project.')
+        delete_btn = QPushButton('Delete', group)
+        delete_btn.setToolTip('Remove the selection shown in the list (the features stay selected)')
+        button_row = QHBoxLayout()
+        button_row.addWidget(save_btn)
+        button_row.addWidget(delete_btn)
+        layout.addLayout(button_row)
+
+        def _count(entry):
+            return sum(len(fids) for fids in entry['fids'].values())
+
+        def _same(entry, fids_by_layer):
+            return ({k: set(v) for k, v in entry['fids'].items() if v} ==
+                    {k: set(v) for k, v in fids_by_layer.items() if v})
+
+        def _refresh(current=None):
+            entries = shown['entries'] = self._selection_entries(layers)
+            combo.blockSignals(True)
+            combo.clear()
+            index = -1
+            for i, entry in enumerate(entries):
+                combo.addItem(f"★ {entry['name']} ({_count(entry)})" if entry['saved'] else entry['name'])
+                if entry['notes']:
+                    combo.setItemData(i, entry['notes'], Qt.ItemDataRole.ToolTipRole)
+                if current is not None and _same(entry, current):
+                    index = i
+            combo.setCurrentIndex(index)
+            combo.blockSignals(False)
+
+        def _record(fids_by_layer):
+            """Add a new plot selection to the session history (unless listed)."""
+            if not any(fids_by_layer.values()):
+                return
+            if not any(_same(entry, fids_by_layer) for entry in self._selection_entries(layers)):
+                unsaved = self._unsaved_selections(layers)
+                n = sum(len(fids) for fids in fids_by_layer.values())
+                unsaved.append({'name': f"{n} features, {datetime.now().strftime('%H:%M:%S')}",
+                                'notes': '', 'fids': dict(fids_by_layer), 'saved': False})
+                del unsaved[:-self.MAX_UNSAVED_SELECTIONS]
+            _refresh(fids_by_layer)
+
+        def _restore(index):
+            entries = shown['entries']
+            if 0 <= index < len(entries):
+                restore_callback(entries[index]['fids'])
+                _refresh(entries[index]['fids'])
+
+        def _step(step):
+            count = combo.count()
+            if count:
+                index = combo.currentIndex()
+                target = (count - 1 if step < 0 else 0) if index < 0 else index + step
+                _restore(max(0, min(count - 1, target)))
+
+        def _current_fids():
+            return {layer.id(): list(layer.selectedFeatureIds()) for layer in layers
+                    if layer.selectedFeatureCount()}
+
+        def _save():
+            fids_by_layer = _current_fids()
+            if not fids_by_layer:
+                QMessageBox.warning(panel, 'Warning',
+                                    'No features are selected. Select points on the plot first.')
+                return
+            listed = next((e for e in self._selection_entries(layers) if _same(e, fids_by_layer)), None)
+            dialog = QDialog(panel)
+            dialog.setWindowTitle('Save selection')
+            dialog_layout = QVBoxLayout(dialog)
+            form = QFormLayout()
+            name_edit = QLineEdit(listed['name'] if listed and listed['saved'] else '', dialog)
+            notes_edit = QPlainTextEdit(listed['notes'] if listed else '', dialog)
+            form.addRow('Name:', name_edit)
+            form.addRow('Notes:', notes_edit)
+            dialog_layout.addLayout(form)
+            buttons = QDialogButtonBox(
+                QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel, dialog)
+            buttons.accepted.connect(dialog.accept)
+            buttons.rejected.connect(dialog.reject)
+            dialog_layout.addWidget(buttons)
+            if dialog.exec() != QDialog.DialogCode.Accepted or not name_edit.text().strip():
+                return
+            entry = {'name': name_edit.text().strip(), 'notes': notes_edit.toPlainText().strip(),
+                     'fids': fids_by_layer, 'saved': True}
+            if listed is not None and not listed['saved']:
+                self._unsaved_selections(layers).remove(listed)
+            elif listed is not None and listed['name'] != entry['name']:
+                self._store_saved_selection(layers, listed, remove=True)  # renamed
+            self._store_saved_selection(layers, entry)
+            _refresh(fids_by_layer)
+
+        def _delete():
+            index = combo.currentIndex()
+            entries = shown['entries']
+            if not 0 <= index < len(entries):
+                return
+            entry = entries[index]
+            if entry['saved']:
+                self._store_saved_selection(layers, entry, remove=True)
+            else:
+                self._unsaved_selections(layers).remove(entry)
+            _refresh()
+
+        combo.activated.connect(_restore)
+        previous_btn.clicked.connect(lambda _checked=False: _step(-1))
+        next_btn.clicked.connect(lambda _checked=False: _step(1))
+        save_btn.clicked.connect(lambda _checked=False: _save())
+        delete_btn.clicked.connect(lambda _checked=False: _delete())
+        _refresh(_current_fids())
+
+        section = _CollapsibleSection('Selections', group, True)
+        add_panel_section = controls.get('add_panel_section')
+        if add_panel_section is not None:
+            add_panel_section(section)
+        else:
+            panel.layout().addWidget(section)
+        return _record
+
     def _open_category_panel(self, fig, artist_registry, category_counts=None,
                              category_styles=None, contour_update_callback=None,
                              girdle_update_callback=None,
@@ -3674,9 +3881,23 @@ class Stereonet:
         saved_plot_layer_signature = str(
             stereoConfig.get('plotLayerSignature') or
             stereoConfig.get('classificationLayerSignature', '') or '')
-        if (stereoConfig.get('roseDiagram', False) and current_plot_layer_signature and
+        if (persisted_config is not None and current_plot_layer_signature and
+                saved_plot_layer_signature and
                 current_plot_layer_signature != saved_plot_layer_signature):
-            stereoConfig['roseDiagram'] = False
+            # The settings were saved for another layer: plot this one with the
+            # standard presets for its data type (detected below), keeping only
+            # the colour-ramp preferences.
+            stereoConfig = dict(StereonetSettingsDialog._DEFAULTS, **{
+                key: persisted_config[key] for key in StereonetSettingsDialog._RAMP_PREFERENCES
+                if key in persisted_config})
+            persisted_config = None
+
+        # Nothing selected in the plotted layer(s): plot all their features.
+        vector_layers = [layer for layer in layers if layer.type() == QgsMapLayer.LayerType.VectorLayer]
+        plot_all_features = not any(layer.selectedFeatureCount() for layer in vector_layers)
+
+        def _plot_features(layer):
+            return list(layer.getFeatures()) if plot_all_features else layer.selectedFeatures()
 
         selected_kinematics_field = stereoConfig.get('kinematicsField')
         if stereoConfig.get('showKinematics', False):
@@ -3766,7 +3987,7 @@ class Stereonet:
                     continue
                 if _layer.fields().lookupField(classification_field) == -1:
                     continue
-                for _feature in _layer.selectedFeatures():
+                for _feature in _plot_features(_layer):
                     _value = _attr(_feature[classification_field])
                     if _value is not None and str(_value).strip() != '':
                         has_class_value = True
@@ -3803,7 +4024,7 @@ class Stereonet:
         for layer in layers:
             if layer.type() == QgsMapLayer.LayerType.VectorLayer:
 
-                iter = layer.selectedFeatures()
+                iter = _plot_features(layer)
                 if filter_expression is not None:
                     iter = [feature for feature in iter
                             if self._feature_passes_filter(layer, feature, filter_expression)]
@@ -4607,20 +4828,43 @@ class Stereonet:
                 _current_indices = [[]]
                 _shift_held = [False]
 
-                def _update_selection(indices):
+                plotted_layers = list({lyr.id(): lyr for lyr, _ in sel_fids}.values())
+                index_of_feature = {(lyr.id(), fid): i for i, (lyr, fid) in enumerate(sel_fids)}
+                record_selection = [None]  # set once the Selections section exists
+
+                def _highlight(indices):
                     _current_indices[0] = indices
                     if indices:
                         sel_plot.set_data(pts[indices, 0], pts[indices, 1])
                     else:
                         sel_plot.set_data([], [])
                     fig.canvas.draw_idle()
-                    layer_sel = defaultdict(list)
+
+                def _update_selection(indices):
+                    _highlight(indices)
+                    fids_by_layer = defaultdict(list)
                     for i in indices:
                         lyr, fid = sel_fids[i]
-                        layer_sel[id(lyr)].append(fid)
-                    all_layers = {id(lyr): lyr for lyr, _ in sel_fids}
-                    for lid, lyr in all_layers.items():
-                        lyr.selectByIds(layer_sel[lid]) if lid in layer_sel else lyr.removeSelection()
+                        fids_by_layer[lyr.id()].append(fid)
+                    for lyr in plotted_layers:
+                        if lyr.id() in fids_by_layer:
+                            lyr.selectByIds(fids_by_layer[lyr.id()])
+                        else:
+                            lyr.removeSelection()
+                    if record_selection[0] is not None:
+                        record_selection[0](dict(fids_by_layer))
+
+                def _restore_selection(fids_by_layer):
+                    """Select a recalled selection again, on the layers and the plot."""
+                    for lyr in plotted_layers:
+                        fids = fids_by_layer.get(lyr.id())
+                        if fids:
+                            lyr.selectByIds(fids)
+                        else:
+                            lyr.removeSelection()
+                    _highlight([index_of_feature[(layer_id, fid)]
+                                for layer_id, fids in fids_by_layer.items() for fid in fids
+                                if (layer_id, fid) in index_of_feature])
 
                 def _on_lasso(verts):
                     pts_axes = ax.transAxes.inverted().transform(
@@ -4675,15 +4919,18 @@ class Stereonet:
 
                 # Let the plot selection (lasso, click, or shift-click, all
                 # wired above) double as a QGIS layer filter.
-                self._add_layer_filter_section(
-                    fig, list({id(lyr): lyr for lyr, _ in sel_fids}.values()),
-                    self.contourPlot)
+                record_selection[0] = self._add_selection_section(
+                    fig, plotted_layers, _restore_selection)
+                self._add_layer_filter_section(fig, plotted_layers, self.contourPlot)
 
             ax.set_title(layer.name() + " [# " + str(len(iter)) + "]", pad=24)
             plt.show()
 
         else:
-            self.iface.messageBar().pushMessage("No data selected, or no structural data found: first select a layer with structural info, then select the points that you wish to plot", level=Qgis.MessageLevel.Warning, duration=5)
+            self.iface.messageBar().pushMessage(
+                "No structural data found: select a layer with structural fields (all its features "
+                "are plotted, or only the selected ones if any).",
+                level=Qgis.MessageLevel.Warning, duration=5)
         
     def fieldExists(self, layer, fieldnames):
         """Backward-compatible wrapper for older internal calls."""
