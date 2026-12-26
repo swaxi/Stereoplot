@@ -32,6 +32,7 @@ from matplotlib.path import Path
 from matplotlib.patches import FancyArrowPatch
 from matplotlib.colors import Normalize
 from matplotlib.lines import Line2D
+from matplotlib.markers import MarkerStyle
 from matplotlib.widgets import CheckButtons, Button
 from collections import defaultdict
 from .mplstereonet import *
@@ -44,7 +45,12 @@ from math import asin,sin,degrees,radians,cos,tan,atan
 import json
 import re
 
-from .colour_scales import get_cmap, ramp_groups, ramp_icon, ramp_names
+from .colour_scales import get_cmap, populate_ramp_combo, value_colour_bar, value_colours
+
+
+def _cfg_bool(value):
+    """Boolean from a setting stored as bool or as 'true'/'1' text (QSettings)."""
+    return str(value).lower() in ('true', '1')
 
 # Use Arial for all Matplotlib-rendered plot text when available, falling back
 # to DejaVu Sans (via the sans-serif family, so no "font not found" warnings
@@ -286,6 +292,8 @@ class StereonetSettingsDialog(QWidget):
         'kinematicsAnchor': 'Plane pole',
         'classificationEnabled': False,
         'classificationField': None,
+        'colourByField': '', 'colourByRamp': 'viridis',
+        'colourByReverse': False, 'colourByLog': False,
         'filterEnabled': False,
         'filterExpression': '',
         'classificationLayerSignature': '',
@@ -404,19 +412,9 @@ class StereonetSettingsDialog(QWidget):
         ramp_row = QHBoxLayout()
         ramp_row.addWidget(QLabel('Contour colour ramp:'))
         self.contour_ramp_cb = QComboBox()
-        self.contour_ramp_cb.setMaxVisibleItems(20)
-        for group, names in ramp_groups():
-            if self.contour_ramp_cb.count():
-                self.contour_ramp_cb.insertSeparator(self.contour_ramp_cb.count())
-            for name in names:
-                self.contour_ramp_cb.addItem(ramp_icon(name), name)
-                self.contour_ramp_cb.setItemData(self.contour_ramp_cb.count() - 1, group,
-                                                 Qt.ItemDataRole.ToolTipRole)
-        saved_ramp = cfg.get('contourColourRamp') or 'coolwarm'
-        self.contour_ramp_cb.setCurrentText(saved_ramp if saved_ramp in ramp_names() else 'coolwarm')
+        populate_ramp_combo(self.contour_ramp_cb, cfg.get('contourColourRamp'), 'coolwarm')
         self.contour_reverse_cb = QCheckBox('Reverse')
-        self.contour_reverse_cb.setChecked(str(cfg.get('contourRampReverse', False)).lower()
-                                           in ('true', '1'))
+        self.contour_reverse_cb.setChecked(_cfg_bool(cfg.get('contourRampReverse')))
         ramp_row.addWidget(self.contour_ramp_cb, 1)
         ramp_row.addWidget(self.contour_reverse_cb)
         plot_options_layout.addLayout(ramp_row)
@@ -551,6 +549,43 @@ class StereonetSettingsDialog(QWidget):
         class_field_row.addWidget(self.classification_field_cb)
         class_field_row.addStretch()
         class_layout.addLayout(class_field_row)
+
+        # Optional: colour the symbols (and great circles) by a numeric field
+        # with a continuous colour ramp, whether classified or not. The
+        # categories then keep their symbol shapes, sizes and visibility.
+        colour_by_row = QHBoxLayout()
+        colour_by_row.addWidget(QLabel('Colour by value:'))
+        self.colour_by_cb = QComboBox()
+        self.colour_by_cb.addItem('(none - category colours)', '')
+        for field_name, label in self._available_numeric_attribute_field_items():
+            self.colour_by_cb.addItem(label, field_name)
+        saved_index = self._combo_index_by_data(self.colour_by_cb, cfg.get('colourByField') or '')
+        self.colour_by_cb.setCurrentIndex(max(0, saved_index))
+        self.colour_by_cb.setToolTip(
+            'Colour the poles, lineations and great circles by this numeric field '
+            'with a continuous colour ramp. Features without a value are grey.')
+        colour_by_row.addWidget(self.colour_by_cb, 1)
+        class_layout.addLayout(colour_by_row)
+        colour_ramp_row = QHBoxLayout()
+        colour_ramp_row.addWidget(QLabel('Colour ramp:'))
+        self.colour_by_ramp_cb = QComboBox()
+        populate_ramp_combo(self.colour_by_ramp_cb, cfg.get('colourByRamp'), 'viridis')
+        self.colour_by_reverse_cb = QCheckBox('Reverse')
+        self.colour_by_reverse_cb.setChecked(_cfg_bool(cfg.get('colourByReverse')))
+        self.colour_by_log_cb = QCheckBox('Log scale')
+        self.colour_by_log_cb.setToolTip('Logarithmic colour scale (values <= 0 are grey).')
+        self.colour_by_log_cb.setChecked(_cfg_bool(cfg.get('colourByLog')))
+        colour_ramp_row.addWidget(self.colour_by_ramp_cb, 1)
+        colour_ramp_row.addWidget(self.colour_by_reverse_cb)
+        colour_ramp_row.addWidget(self.colour_by_log_cb)
+        class_layout.addLayout(colour_ramp_row)
+
+        def _sync_colour_by_widgets():
+            active = bool(self._combo_current_data(self.colour_by_cb))
+            for widget in (self.colour_by_ramp_cb, self.colour_by_reverse_cb, self.colour_by_log_cb):
+                widget.setEnabled(active)
+        self.colour_by_cb.currentIndexChanged.connect(lambda _index: _sync_colour_by_widgets())
+        _sync_colour_by_widgets()
         class_group.setLayout(class_layout)
 
         filter_group = QGroupBox('Data Filter')
@@ -1199,6 +1234,10 @@ class StereonetSettingsDialog(QWidget):
             'kinematicsAnchor': self.kinematics_anchor_cb.currentText(),
             'classificationEnabled': self.classification_cb.isChecked(),
             'classificationField': self._combo_current_data(self.classification_field_cb).strip() or None,
+            'colourByField': self._combo_current_data(self.colour_by_cb),
+            'colourByRamp': self.colour_by_ramp_cb.currentText(),
+            'colourByReverse': self.colour_by_reverse_cb.isChecked(),
+            'colourByLog': self.colour_by_log_cb.isChecked(),
             'filterEnabled': self.filter_cb.isChecked(),
             'filterExpression': self.filter_expr_le.text().strip(),
             'classificationLayerSignature': self._selected_layer_signature(),
@@ -1239,6 +1278,34 @@ def _attr(v):
     if hasattr(v, 'isNull') and v.isNull():
         return None
     return v
+
+
+def _number(v):
+    """A QGIS feature attribute as a float, or None if null or not numeric."""
+    try:
+        return float(_attr(v))
+    except (TypeError, ValueError):
+        return None
+
+
+# "Colour by value": points are drawn as scatter collections carrying their
+# per-point colours in `_value_colours`, great circles as Line2D carrying
+# `_value_colour`; restyling a category changes everything but those colours.
+VALUE_EDGE_COLOUR = '#404040'
+VALUE_LEGEND_COLOUR = '#808080'  # category legend swatches: shape only
+
+
+def _restyle_value_scatter(artist, style):
+    """Apply a category style to a colour-by-value scatter collection."""
+    colours = artist._value_colours
+    hollow = style.get('fill') == 'hollow'
+    marker = MarkerStyle(style.get('marker', 'o'))
+    artist.set_paths([marker.get_path().transformed(marker.get_transform())])
+    artist.set_sizes([float(style.get('markersize', 5)) ** 2])
+    artist.set_facecolors('white' if hollow else colours)
+    artist.set_edgecolors(colours if hollow else VALUE_EDGE_COLOUR)
+    artist.set_linewidths(1.0 if hollow else 0.3)
+    artist.set_alpha(float(style.get('alpha', 1.0)))
 
 
 # =============================================================================
@@ -2330,9 +2397,13 @@ class Stereonet:
                     _apply_style_to_matplotlib_artist(item, role, style)
                 return
 
+            if hasattr(artist, '_value_colours'):
+                _restyle_value_scatter(artist, style)
+                return
             alpha = float(style.get('alpha', 1.0))
-            marker_colour = style.get('color', '#000000')
-            line_colour = style.get('linecolor', marker_colour)
+            # Colour-by-value artists keep their own colour (see _value_colour).
+            marker_colour = getattr(artist, '_value_colour', None) or style.get('color', '#000000')
+            line_colour = getattr(artist, '_value_colour', None) or style.get('linecolor', marker_colour)
             arrow_colour = style.get('arrowcolor', marker_colour)
             line_width = float(style.get('linewidth', 1.0))
 
@@ -3540,14 +3611,17 @@ class Stereonet:
         plane_feature_ids = list()
         plane_labels = list()
         plane_categories = list()
+        plane_values = list()
         linear_plunges = list()
         linear_bearings = list()
         linear_feature_ids = list()
         linear_labels = list()
         linear_categories = list()
+        linear_values = list()
         strikesref = list()
         dipsref = list()
         ref_categories = list()
+        ref_values = list()
         plunges = list()
         kinematics = list()
         rakes_strikes = list()
@@ -3678,6 +3752,8 @@ class Stereonet:
 
         classification_enabled = bool(stereoConfig.get('classificationEnabled', False))
         classification_field = stereoConfig.get('classificationField') if classification_enabled else None
+        # Optional continuous colouring of the symbols by a numeric field.
+        colour_by_field = stereoConfig.get('colourByField') or None
 
         if classification_enabled and classification_field:
             # Saved classification settings can become stale when changing
@@ -3774,6 +3850,9 @@ class Stereonet:
                         current_category = 'All'
                     if current_category is None:
                         continue
+                    current_value = (_number(feature[colour_by_field])
+                                     if colour_by_field and layer.fields().lookupField(colour_by_field) != -1
+                                     else None)
 
                     # Capture plane data (dip direction/dip or strike/dip)
                     if ddrExists and dipExists:
@@ -3786,6 +3865,7 @@ class Stereonet:
                             plane_feature_ids.append((layer, feature.id()))
                             plane_labels.append(f"{int(val_d)}/{int(val_dd):03d}")
                             plane_categories.append(current_category)
+                            plane_values.append(current_value)
                     elif strikeExists and dipExists:
                         val_s, val_d = _attr(feature[sname]), _attr(feature[dname])
                         if val_s is not None and val_d is not None:
@@ -3796,6 +3876,7 @@ class Stereonet:
                             plane_feature_ids.append((layer, feature.id()))
                             plane_labels.append(f"{int(val_d)}/{int(val_s):03d}")
                             plane_categories.append(current_category)
+                            plane_values.append(current_value)
 
                     # Capture linear data (azimuth/plunge) independently.
                     # Manual fallback: if Lineations Only is selected on a
@@ -3816,6 +3897,7 @@ class Stereonet:
                         linear_feature_ids.append((layer, feature.id()))
                         linear_labels.append(f"{int(float(val_p))}/{int(float(val_a)):03d}")
                         linear_categories.append(current_category)
+                        linear_values.append(current_value)
 
                     if drefExists:
                         vd = _attr(feature[drefname])
@@ -3827,6 +3909,7 @@ class Stereonet:
                                 strikesref.append(current_ref_strike)
                                 dipsref.append(current_ref_dip)
                                 ref_categories.append(current_category)
+                                ref_values.append(current_value)
                         elif vd is not None and ddrefExists:
                             vdd = _attr(feature[ddrefname])
                             if vdd is not None:
@@ -3835,6 +3918,7 @@ class Stereonet:
                                 strikesref.append(current_ref_strike)
                                 dipsref.append(current_ref_dip)
                                 ref_categories.append(current_category)
+                                ref_values.append(current_value)
 
                     if (plungeExists and drefExists and
                             kinematicsExists and azimuthExists):
@@ -3887,12 +3971,12 @@ class Stereonet:
             else:
                 continue
 
-        ref_clean = [(sref, dref, cat) for sref, dref, cat in zip(strikesref, dipsref, ref_categories)
-                     if sref is not None and dref is not None]
+        ref_clean = [row for row in zip(strikesref, dipsref, ref_categories, ref_values)
+                     if row[0] is not None and row[1] is not None]
         if ref_clean:
-            strikesref, dipsref, ref_categories = map(list, zip(*ref_clean))
+            strikesref, dipsref, ref_categories, ref_values = map(list, zip(*ref_clean))
         else:
-            strikesref, dipsref, ref_categories = [], [], []
+            strikesref, dipsref, ref_categories, ref_values = [], [], [], []
 
         show_planes = effective_data_type == 'Planes Only'
         show_linears = effective_data_type in (
@@ -3978,6 +4062,50 @@ class Stereonet:
             def _indices_for(categories, category):
                 return [i for i, cat in enumerate(categories) if cat == category]
 
+            # Colour by value: one colour scale over every plotted source
+            # (poles/great circles, lineations, bearing planes).
+            value_rows_by_source = {}
+            colour_mappable = None
+            if colour_by_field:
+                pools = [(source, values) for source, values, shown in (
+                    ('planes', plane_values, has_planes and (show_planes or show_bearing_planes)),
+                    ('lines', linear_values, show_linears and has_linears),
+                    ('ref', ref_values, show_bearing_planes)) if shown]
+                all_colours, colour_mappable = value_colours(
+                    [value for _source, values in pools for value in values],
+                    stereoConfig.get('colourByRamp') or 'viridis',
+                    _cfg_bool(stereoConfig.get('colourByReverse')),
+                    _cfg_bool(stereoConfig.get('colourByLog')))
+                if colour_mappable is None:
+                    self.iface.messageBar().pushMessage(
+                        'Stereoplot',
+                        f"No usable numeric values in '{colour_by_field}' for the plotted data: "
+                        "category colours are used instead.",
+                        level=Qgis.MessageLevel.Warning, duration=8)
+                else:
+                    start = 0
+                    for source, values in pools:
+                        value_rows_by_source[source] = all_colours[start:start + len(values)]
+                        start += len(values)
+
+            def _value_rows(source, idx):
+                rows = value_rows_by_source.get(source)
+                return None if rows is None else rows[idx]
+
+            def _value_scatter(lon, lat, colours, style):
+                artist = ax.scatter(lon, lat, zorder=2)
+                artist._value_colours = colours
+                _restyle_value_scatter(artist, style)
+                return {'artist': artist, 'role': 'marker'}
+
+            def _colour_planes(plane_artists, colours):
+                """Give each great circle (one Line2D per plane) its value colour."""
+                if colours is not None:
+                    for line, colour in zip(plane_artists, colours):
+                        line._value_colour = tuple(colour)
+                        line.set_color(line._value_colour)
+                return plane_artists
+
             for category in category_values:
                 style = category_styles[category]
 
@@ -3986,11 +4114,15 @@ class Stereonet:
                     if idx:
                         p_strikes = [plane_strikes[i] for i in idx]
                         p_dips = [plane_dips[i] for i in idx]
+                        colours = _value_rows('planes', idx)
                         if stereoConfig.get('showGtCircles', False):
-                            plane_artist = ax.plane(
+                            plane_artist = _colour_planes(ax.plane(
                                 p_strikes, p_dips, color=style.get('linecolor', style['color']),
-                                linewidth=style['linewidth'], alpha=style['alpha'])
+                                linewidth=style['linewidth'], alpha=style['alpha']), colours)
                             artist_registry[category].append({'artist': plane_artist, 'role': 'line'})
+                        elif colours is not None:
+                            artist_registry[category].append(
+                                _value_scatter(*mplstereonet.pole(p_strikes, p_dips), colours, style))
                         else:
                             pole_artist = ax.pole(
                                 p_strikes, p_dips, linestyle='none',
@@ -4010,11 +4142,16 @@ class Stereonet:
                     if idx:
                         l_plunges = [linear_plunges[i] for i in idx]
                         l_bearings = [linear_bearings[i] for i in idx]
-                        line_artist = ax.line(
-                            l_plunges, l_bearings, linestyle='none',
-                            marker=style['marker'], color=style['color'],
-                            markersize=style['markersize'], alpha=style['alpha'])
-                        artist_registry[category].append({'artist': line_artist, 'role': 'marker'})
+                        colours = _value_rows('lines', idx)
+                        if colours is not None:
+                            artist_registry[category].append(
+                                _value_scatter(*mplstereonet.line(l_plunges, l_bearings), colours, style))
+                        else:
+                            line_artist = ax.line(
+                                l_plunges, l_bearings, linestyle='none',
+                                marker=style['marker'], color=style['color'],
+                                markersize=style['markersize'], alpha=style['alpha'])
+                            artist_registry[category].append({'artist': line_artist, 'role': 'marker'})
 
                         stats_by_mode, label_by_mode, circle_by_mode = _build_orientation_stat_artists(
                             ax, 'lines', l_plunges, l_bearings, style)
@@ -4029,10 +4166,10 @@ class Stereonet:
                     if idx:
                         rp_strikes = [strikesref[i] for i in idx]
                         rp_dips = [dipsref[i] for i in idx]
-                        ref_artist = ax.plane(
+                        ref_artist = _colour_planes(ax.plane(
                             rp_strikes, rp_dips,
                             color=style.get('linecolor', style['color']), linewidth=style['linewidth'],
-                            alpha=style['alpha'])
+                            alpha=style['alpha']), _value_rows('ref', idx))
                         artist_registry[category].append({'artist': ref_artist, 'role': 'line'})
                     elif has_planes:
                         # Combined datasets such as Folds_PT may store the bearing
@@ -4041,10 +4178,10 @@ class Stereonet:
                         if idx:
                             rp_strikes = [plane_strikes[i] for i in idx]
                             rp_dips = [plane_dips[i] for i in idx]
-                            ref_artist = ax.plane(
+                            ref_artist = _colour_planes(ax.plane(
                                 rp_strikes, rp_dips,
                                 color=style.get('linecolor', style['color']), linewidth=style['linewidth'],
-                                alpha=style['alpha'])
+                                alpha=style['alpha']), _value_rows('planes', idx))
                             artist_registry[category].append({'artist': ref_artist, 'role': 'line'})
 
                     if rp_strikes:
@@ -4080,6 +4217,26 @@ class Stereonet:
                             stereoConfig.get('kinematicsAnchor', 'Plane pole'),
                             color=style.get('arrowcolor', style['color']))
                         artist_registry[category].extend({'artist': arrow, 'role': 'arrow'} for arrow in (arrow_artists or []))
+
+            def _field_alias(field_name):
+                """The field's alias in the first plotted layer that has it, else its name."""
+                for _layer in layers:
+                    if _layer.type() != QgsMapLayer.LayerType.VectorLayer:
+                        continue
+                    _idx = _layer.fields().lookupField(field_name)
+                    if _idx != -1:
+                        return _layer.attributeAlias(_idx) or field_name
+                return field_name
+
+            if colour_mappable is not None:
+                # Horizontal colour bar under the net: raise the net a little
+                # to make room for it (the Kamb colour bar stays on the left).
+                pos = ax.get_position()
+                ax.set_position([pos.x0, pos.y0 + 0.07, pos.width, pos.height - 0.07])
+                pos = ax.get_position()
+                cax = fig.add_axes([pos.x0 + pos.width * 0.2, 0.085, pos.width * 0.6, 0.02])
+                value_colour_bar(fig, colour_mappable, _field_alias(colour_by_field),
+                                 cax=cax, orientation='horizontal')
 
             contour_artists = []
             contour_colorbar = {'bar': None, 'cax': None, 'cid': None}
@@ -4195,7 +4352,7 @@ class Stereonet:
 
                 contour_cmap = get_cmap(
                     stereoConfig.get('contourColourRamp') or 'coolwarm',
-                    str(stereoConfig.get('contourRampReverse', False)).lower() in ('true', '1'))
+                    _cfg_bool(stereoConfig.get('contourRampReverse')))
 
                 if show_planes and has_planes:
                     idx = [i for i, category in enumerate(plane_categories)
@@ -4296,32 +4453,22 @@ class Stereonet:
                                      alpha=0)
 
             def _classification_legend_title():
-                if not classification_field:
-                    return 'Classification'
-                for _layer in layers:
-                    if _layer.type() != QgsMapLayer.LayerType.VectorLayer:
-                        continue
-                    _idx = _layer.fields().lookupField(classification_field)
-                    if _idx == -1:
-                        continue
-                    try:
-                        _alias = _layer.attributeAlias(_idx) or ''
-                    except Exception:
-                        _alias = ''
-                    return _alias if _alias else classification_field
-                return classification_field or 'Classification'
+                return _field_alias(classification_field) if classification_field else 'Classification'
 
             export_legend_artists = {}
             if classification_enabled and len(category_values) > 1:
                 legend_handles = []
                 legend_labels = []
+                # With colour by value, the category swatches show the symbol
+                # shape only, in grey.
+                swatch_colour = VALUE_LEGEND_COLOUR if colour_mappable is not None else None
                 for category in category_values:
                     style = category_styles.get(category, self._default_category_style(0))
                     legend_handles.append(Line2D(
                         [0], [0], linestyle='none',
                         marker=style.get('marker', 'o'),
-                        markerfacecolor=style.get('color', '#000000'),
-                        markeredgecolor=style.get('color', '#000000'),
+                        markerfacecolor=swatch_colour or style.get('color', '#000000'),
+                        markeredgecolor=swatch_colour or style.get('color', '#000000'),
                         markersize=max(4.0, float(style.get('markersize', 5))),
                         alpha=float(style.get('alpha', 1.0))))
                     legend_labels.append(f'{category} (n={category_counts.get(category, 0)})')
@@ -4370,6 +4517,8 @@ class Stereonet:
                     # Keep the legend label text black when styles are edited;
                     # only the marker handle should inherit the category colour.
                     label_text.set_color('black')
+                    if swatch_colour:
+                        handle._value_colour = swatch_colour
                     export_legend_artists[category] = [
                         {'artist': handle, 'role': 'marker'},
                         {'artist': label_text, 'role': 'legend_label'},

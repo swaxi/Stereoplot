@@ -31,6 +31,7 @@ changelog=1.0.2
        * Contour colour ramp chosen in Plot Options (with previews, and Reverse): a Matplotlib selection, the 40 Scientific Colour Maps 8 of F. Crameri (MIT licence, see LICENCE_ScientificColourMaps.txt), FreezeWarm and plasma (20 classes). The Kamb colour bar follows the ramp; coolwarm remains the default. The ramps are not registered globally in Matplotlib.
        * Smaller default symbols for large datasets (5 below 300 points, 3.5 below 1500, 2.8 above) so the contours stay legible; saved style templates still set their own size.
        * Plot font: Arial through the sans-serif family with DejaVu Sans as fallback (no "font not found" warnings when Arial is missing), and ASCII minus signs; same settings as Crustal Flow Mode and Geochemistry Plotting Tools.
+       * Colour by value (Classification group): colour the poles, lineations and great circles by a numeric field with a continuous colour ramp (same ramps, Reverse, Log scale), with or without a classification; a colour bar is added under the net. Categories keep their symbol shapes, sizes, visibility and statistics; features without a value are grey.
 
      1.0.2 2026-11
        **Collapsible, resizable panels**

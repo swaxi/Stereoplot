@@ -18,7 +18,7 @@
 ### *Foundational and Related Work*
 - **Joe Kington** — `mplstereonet`, used for stereographic projection functionality.
 - **Daniel Childs** — original QGIS stereonet plugin concepts and implementation lineage.
-- **Fabio Crameri** — Scientific Colour Maps 8, bundled as contour colour ramps under the MIT licence (see `LICENCE_ScientificColourMaps.txt`): *Crameri, F., 2023. Scientific colour maps (version 8). Zenodo. [https://doi.org/10.5281/zenodo.1243862](https://doi.org/10.5281/zenodo.1243862).*
+- **Fabio Crameri** — Scientific Colour Maps 8, bundled as colour ramps under the MIT licence (see `LICENCE_ScientificColourMaps.txt`): *Crameri, F., 2023. Scientific colour maps (version 8). Zenodo. [https://doi.org/10.5281/zenodo.1243862](https://doi.org/10.5281/zenodo.1243862).*
 Please also acknowledge these projects where appropriate.
 
 ### *Related Projects*
@@ -40,6 +40,7 @@ If you use **Stereoplot** together with **GEOL-QMAPS**, please also cite the GEO
        - **Contour colour ramp**: choose the colour ramp of the Kamb contours and their colour bar in **Plot Options** (with a preview of each ramp, and **Reverse**): a Matplotlib selection, the 40 **Scientific Colour Maps 8** of Fabio Crameri (perceptually uniform and colour-blind friendly), **FreezeWarm** and **plasma (20 classes)**. `coolwarm` remains the default.
        - **Symbol size**: smaller default symbols for large datasets (5 below 300 points, 3.5 below 1,500, 2.8 above), so the contours stay legible. Saved style templates still set their own size.
        - **Font**: Arial with DejaVu Sans as fallback (no warnings when Arial is missing), with the same settings as Crustal Flow Mode and Geochemistry Plotting Tools.
+       - **Colour by value**: colour the poles, lineations and great circles by a numeric field with a continuous colour ramp (**Classification** > **Colour by value**), with or without a classification. See [Colour by value](#colour-by-value).
 
        ### Collapsible, resizable panels
        - The **Settings** window is now a dockable panel of the QGIS main window: it opens docked on the right and can be moved to any side, tabbed with other panels, floated in its own window or closed (it is also listed under *View > Panels*). Clicking the **Stereoplot Settings** button while it is open brings it to the front. The panel rebuilds itself automatically when the layer selection or the project changes, so its field lists always match the selected layers (unsaved changes are discarded when this happens).
@@ -402,6 +403,12 @@ Supported styling options include:
 - line width;
 - transparency;
 - arrow colour.
+
+#### Colour by value
+To colour the data by a numeric attribute (e.g. a temperature, a grade or an age) instead of by category, pick the field in **Colour by value** in the **Classification** group of the settings panel. This works with or without a classification. Choose the **Colour ramp** (the same ramps as the contours, default `viridis`), and tick **Reverse** or **Log scale** if needed (on a log scale, values ≤ 0 are grey).
+
+- Poles, lineations, great circles and lineation-bearing planes take the colour of their value, and a colour bar labelled with the field (or its alias) is added under the net. Features without a value are grey.
+- Categories keep their symbol shape, size, fill, transparency, visibility and statistics. Their legend swatches turn grey, since colour now shows the value. Colour edits in the category panel then only apply to the mean/Kamb-maximum overlay and the kinematic arrows.
 
 ### *7.4. Style Templates*
 Style templates can be:
