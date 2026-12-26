@@ -1,6 +1,6 @@
 # Stereoplot QGIS Plugin: Interactive Structural Data Plotting and Analysis Tool ![Stereoplot icon](icon.png)  
 *author: [Julien Perret](mailto:julien.perret@uwa.edu.au) & [Mark Jessell](mailto:mark.jessell@uwa.edu.au)*  
-*version 1.0.2 - September 2026*
+*version 1.0.3 - January 2027*
 
 ## 🎬 Introduction video
 
@@ -35,31 +35,20 @@ If you use **Stereoplot** together with **GEOL-QMAPS**, please also cite the GEO
 
 ---
 
-# Changelog 1.0.2
+# Changelog 1.0.3
 
-       ### Unreleased (branch 2701_JP): styling shared with Crustal Flow Mode
+       ### Styling shared with Crustal Flow Mode
        - **Contour colour ramp**: choose the colour ramp of the Kamb contours and their colour bar in **Plot Options** (with a preview of each ramp, and **Reverse**): a Matplotlib selection, the 40 **Scientific Colour Maps 8** of Fabio Crameri (perceptually uniform and colour-blind friendly), **FreezeWarm** and **plasma (20 classes)**. `coolwarm` remains the default.
        - **Symbol size**: smaller default symbols for large datasets (5 below 300 points, 3.5 below 1,500, 2.8 above), so the contours stay legible. Saved style templates still set their own size.
        - **Font**: Arial with DejaVu Sans as fallback (no warnings when Arial is missing), with the same settings as Crustal Flow Mode and Geochemistry Plotting Tools.
        - **Colour by value**: colour the poles, lineations and great circles by a numeric field with a continuous colour ramp (**Classification** > **Colour by value**), with or without a classification. See [Colour by value](#colour-by-value).
        - **Plot without selecting**: when no feature of the layer is selected, the **Stereoplot** button plots all its features. Settings saved for another layer are no longer applied: the layer is plotted with the standard presets for its detected data type (colour-ramp choices are kept).
        - **Saved selections**: new **Selections** section in the plot window's panel, as in Geochemistry Plotting Tools. It recalls the selections made on the stereonet (with **◀** / **▶**), and saves them with a name and notes, kept with the layer in the QGIS project.
+
+       ### Structural analysis
        - **Contouring options**: choose the contouring method in **Plot Options** (Kamb with exponential or linear smoothing, Kamb without smoothing, or Schmidt with a 1% counting circle), the Kamb counting area (σ, default 1.5 as before), and **Filled** contours. The colour bar is labelled with the units of the method. See [Contours](#contours).
        - **Fisher statistics**: the mean vector of each category is now the axial Fisher mean (opposite ends of a line no longer cancel out), and its label gives the concentration **κ** and the 95% confidence cone **α95**, which can be drawn around the mean (**Show Fisher α95 confidence cone**). See [7.7](#77-category-orientation-statistics-mean--kamb-maximum).
        - **Analysis tools**: new **Analysis** section in the plot window's panel, to **check data quality** (impossible values, lineations plunging more than their plane, lineations off their plane; flagged features can be selected or flagged in a field), **export statistics** of every category to CSV, **find sets** automatically, run a **fold analysis** (fold axis with confidence cone, limbs, interlimb angle and axial plane, classified after Fleuty, 1964; inspired by the Structural Logger app of Lauri Virnes, CET, UWA), compute **intersections and angles**, and draw **fabric shape diagrams** (Woodcock and Vollmer). See [7.9](#79-analysis-tools).
-
-       ### Collapsible, resizable panels
-       - The **Settings** window is now a dockable panel of the QGIS main window: it opens docked on the right and can be moved to any side, tabbed with other panels, floated in its own window or closed (it is also listed under *View > Panels*). Clicking the **Stereoplot Settings** button while it is open brings it to the front. The panel rebuilds itself automatically when the layer selection or the project changes, so its field lists always match the selected layers (unsaved changes are discarded when this happens).
-       - The **Settings** panel is now made of four collapsible groups - **Plot Options** (the checkboxes, data type and arrow position), **Orientation Measurement Field Assignment**, **Classification** and **Data Filter** - separated by three draggable bars. Click a group's header to collapse or expand it; when floating, the panel automatically resizes to fit its groups whenever one is collapsed or expanded, and when docked the groups share the dock's height.
-       - A single **Update Settings and Plot** button now sits at the bottom of the Settings panel: it saves the settings and generates the plot (same as clicking the **Stereoplot** icon) while keeping the panel open, so settings can be adjusted and the plot regenerated without reopening it. Neither QGIS nor the plot windows are blocked while it is open.
-       - The category panel in the plot window can now be collapsed/expanded with a button in its title bar, docked to any side of the plot window (or floated), and resized by dragging the bars between it and the plot and between each of its sections.
-       - Each section of the category panel (**Statistics**, **Style Management**, **Classification**, **Legend** and **Layer Filter**) can be collapsed/expanded by clicking its header; **Style Management** starts collapsed.
-       - Fixed the spelling of "Orientation Measurement Field Assignment".
-
-       ### Dependencies & QGIS 4 (Qt6)
-       - Renamed `Requirements.txt` to `requirements.txt`: qpip only reads a file named exactly `requirements.txt`, so the capitalised file was ignored on case-sensitive systems (Linux).
-       - `requirements.txt` now declares minimum versions only (`numpy>=1.21`, `matplotlib>=3.5`), harmonised with GEOL-QMAPS and Geochemistry Plotting Tools. The previous upper caps (`numpy<2.0`, `matplotlib<3.12`) conflicted with the numpy 2.x shipped by QGIS 3.44 and QGIS 4, making qpip install an older duplicate numpy that shadows QGIS's own. qpip is now declared as a plugin dependency, so the Plugin Manager offers to install it with the plugin.
-       - QGIS 4: confirmed compatible - QGIS 4 decides compatibility from `qgisMaximumVersion` (4.99), the `supportsQt6` flag being obsolete.
 
 
 Full changelog: <a href="https://github.com/swaxi/Stereoplot/blob/main/metadata.txt">Metadata</a> 

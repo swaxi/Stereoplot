@@ -3,7 +3,7 @@ name=Stereoplot
 qgisMinimumVersion=3.0.0
 qgisMaximumVersion=4.99
 description=Interactive stereographic projection plotting and analysis tool for QGIS
-version=1.0.2
+version=1.0.3
 author=Julien Perret, Mark Jessell (Centre for Exploration Targeting, University of Western Australia)
 email=julien.perret@uwa.edu.au
 
@@ -18,15 +18,18 @@ about=Displays geologic structural data on equal-area stereonets and rose diagra
  - attribute-based classification,
  - category styling,
  - dynamic filtering using QGIS expressions and by data live selection on plots,
- - interactive category visibility controls.
+ - interactive category visibility controls,
+ - colouring by a numeric field and saved selections,
+ - structural analysis: Fisher statistics, data quality checks, set finding, fold analysis,
+   intersections and angles, fabric shape diagrams and statistics export.
 
 tracker=https://github.com/swaxi/Stereoplot/issues
 repository=https://github.com/swaxi/Stereoplot
 
 hasProcessingProvider=no
 
-changelog=1.0.2
-     Unreleased (branch 2701_JP)
+changelog=1.0.3
+     1.0.3 2027-01
        **Styling shared with Crustal Flow Mode**
        * Contour colour ramp chosen in Plot Options (with previews, and Reverse): a Matplotlib selection, the 40 Scientific Colour Maps 8 of F. Crameri (MIT licence, see LICENCE_ScientificColourMaps.txt), FreezeWarm and plasma (20 classes). The Kamb colour bar follows the ramp; coolwarm remains the default. The ramps are not registered globally in Matplotlib.
        * Smaller default symbols for large datasets (5 below 300 points, 3.5 below 1500, 2.8 above) so the contours stay legible; saved style templates still set their own size.
