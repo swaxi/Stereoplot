@@ -44,11 +44,16 @@ from math import asin,sin,degrees,radians,cos,tan,atan
 import json
 import re
 
-# Use Arial for all Matplotlib-rendered plot text when available.
-# Matplotlib will fall back to DejaVu Sans if Arial is not installed.
+from .colour_scales import get_cmap, ramp_groups, ramp_icon, ramp_names
+
+# Use Arial for all Matplotlib-rendered plot text when available, falling back
+# to DejaVu Sans (via the sans-serif family, so no "font not found" warnings
+# when Arial is missing). Same settings as Crustal Flow Mode and Geochemistry
+# Plotting Tools.
 plt.rcParams.update({
-    'font.family': 'Arial',
+    'font.family': 'sans-serif',
     'font.sans-serif': ['Arial', 'DejaVu Sans'],
+    'axes.unicode_minus': False,
 })
 
 class _BoundedLassoSelector:
@@ -274,6 +279,7 @@ class StereonetSettingsDialog(QWidget):
     _QSETTINGS_APP = 'Stereoplot'
     _DEFAULTS = {
         'showGtCircles': False, 'showContours': True,
+        'contourColourRamp': 'coolwarm', 'contourRampReverse': False,
         'showKinematics': False, 'linPlanes': True, 'roseDiagram': False,
         'fitGirdle': False, 'dataType': 'Planes Only',
         'kinematicsField': None,
@@ -392,6 +398,31 @@ class StereonetSettingsDialog(QWidget):
         kin_anchor_row.addWidget(self.kinematics_anchor_cb)
         kin_anchor_row.addStretch()
         plot_options_layout.addLayout(kin_anchor_row)
+
+        # Colour ramp of the Kamb contours and of their colour bar:
+        # Matplotlib, Scientific Colour Maps 8 (Crameri), FreezeWarm, ...
+        ramp_row = QHBoxLayout()
+        ramp_row.addWidget(QLabel('Contour colour ramp:'))
+        self.contour_ramp_cb = QComboBox()
+        self.contour_ramp_cb.setMaxVisibleItems(20)
+        for group, names in ramp_groups():
+            if self.contour_ramp_cb.count():
+                self.contour_ramp_cb.insertSeparator(self.contour_ramp_cb.count())
+            for name in names:
+                self.contour_ramp_cb.addItem(ramp_icon(name), name)
+                self.contour_ramp_cb.setItemData(self.contour_ramp_cb.count() - 1, group,
+                                                 Qt.ItemDataRole.ToolTipRole)
+        saved_ramp = cfg.get('contourColourRamp') or 'coolwarm'
+        self.contour_ramp_cb.setCurrentText(saved_ramp if saved_ramp in ramp_names() else 'coolwarm')
+        self.contour_reverse_cb = QCheckBox('Reverse')
+        self.contour_reverse_cb.setChecked(str(cfg.get('contourRampReverse', False)).lower()
+                                           in ('true', '1'))
+        ramp_row.addWidget(self.contour_ramp_cb, 1)
+        ramp_row.addWidget(self.contour_reverse_cb)
+        plot_options_layout.addLayout(ramp_row)
+        for widget in (self.contour_ramp_cb, self.contour_reverse_cb):
+            widget.setEnabled(self.contours_cb.isChecked())
+            self.contours_cb.toggled.connect(widget.setEnabled)
 
         manual_group = QGroupBox('Orientation Measurement Field Assignment')
         manual_layout = QVBoxLayout()
@@ -1157,6 +1188,8 @@ class StereonetSettingsDialog(QWidget):
         cfg = {
             'showGtCircles':  False if rose_mode else self.gtCircles_cb.isChecked(),
             'showContours':   False if rose_mode else self.contours_cb.isChecked(),
+            'contourColourRamp': self.contour_ramp_cb.currentText(),
+            'contourRampReverse': self.contour_reverse_cb.isChecked(),
             'showKinematics': False if rose_mode else self.kinematics_cb.isChecked(),
             'linPlanes':      False if rose_mode else self.linPlanes_cb.isChecked(),
             'roseDiagram':    rose_mode,
@@ -1950,9 +1983,10 @@ class Stereonet:
             return None
         return str(value)
 
-    @staticmethod
-    def _default_category_style(index):
-        """Return a simple default style for category index."""
+    def _default_category_style(self, index):
+        """Return a simple default style for category index; the symbol size
+        follows the size of the dataset being plotted (smaller for large
+        datasets, see contourPlot)."""
         palette = ['tab:blue', 'tab:orange', 'tab:green', 'tab:red', 'tab:purple',
                    'tab:brown', 'tab:pink', 'tab:gray', 'tab:olive', 'tab:cyan']
         markers = ['o', 's', '^', 'D', 'v', 'P', 'X', '*', '<', '>']
@@ -1962,7 +1996,7 @@ class Stereonet:
             'linecolor': base_colour,
             'arrowcolor': base_colour,
             'marker': markers[index % len(markers)],
-            'markersize': 5,
+            'markersize': getattr(self, '_default_marker_size', 5.0),
             'linewidth': 1.0,
             'alpha': 1.0,
             'fill': 'full',
@@ -3918,15 +3952,20 @@ class Stereonet:
             if not category_values:
                 category_values.add('All')
             category_values = sorted(category_values, key=lambda value: str(value))
+            primary_categories = (linear_categories if show_linears and linear_categories
+                                  else plane_categories if show_planes and plane_categories
+                                  else ref_categories)
+            # Smaller default symbols for large datasets so the contours stay
+            # legible (as in Crustal Flow Mode); saved style templates still
+            # override the size.
+            n_points = len(primary_categories)
+            self._default_marker_size = 5.0 if n_points < 300 else 3.5 if n_points < 1500 else 2.8
             category_styles = {
                 category: self._default_category_style(i)
                 for i, category in enumerate(category_values)
             }
 
             category_counts = {category: 0 for category in category_values}
-            primary_categories = (linear_categories if show_linears and linear_categories
-                                  else plane_categories if show_planes and plane_categories
-                                  else ref_categories)
             for category in primary_categories:
                 if category in category_counts:
                     category_counts[category] += 1
@@ -4102,7 +4141,7 @@ class Stereonet:
                 _position_contour_colorbar()
                 mappable = cm.ScalarMappable(
                     norm=Normalize(vmin=vmin, vmax=vmax),
-                    cmap=getattr(contour_artist, 'cmap', cm.coolwarm))
+                    cmap=getattr(contour_artist, 'cmap', None) or cm.coolwarm)
                 mappable.set_array([])
                 cbar = ax.figure.colorbar(mappable, cax=cax)
                 cbar.set_ticks(levels)
@@ -4154,6 +4193,10 @@ class Stereonet:
                 else:
                     visible_categories = {category for category, visible in visible_state.items() if visible}
 
+                contour_cmap = get_cmap(
+                    stereoConfig.get('contourColourRamp') or 'coolwarm',
+                    str(stereoConfig.get('contourRampReverse', False)).lower() in ('true', '1'))
+
                 if show_planes and has_planes:
                     idx = [i for i, category in enumerate(plane_categories)
                            if category in visible_categories]
@@ -4161,7 +4204,7 @@ class Stereonet:
                         contour_artist = ax.density_contour(
                             [plane_strikes[i] for i in idx],
                             [plane_dips[i] for i in idx],
-                            measurement='poles', cmap=cm.coolwarm,
+                            measurement='poles', cmap=contour_cmap,
                             method='exponential_kamb', sigma=1.5,
                             linewidths=0.6, alpha=0.9, zorder=2)
                         contour_artists.append(contour_artist)
@@ -4174,7 +4217,7 @@ class Stereonet:
                         contour_artist = ax.density_contour(
                             [linear_plunges[i] for i in idx],
                             [linear_bearings[i] for i in idx],
-                            measurement='lines', cmap=cm.coolwarm,
+                            measurement='lines', cmap=contour_cmap,
                             method='exponential_kamb', sigma=1.5,
                             linewidths=0.6, alpha=0.9, zorder=2)
                         contour_artists.append(contour_artist)

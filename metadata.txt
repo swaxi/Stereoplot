@@ -26,6 +26,12 @@ repository=https://github.com/swaxi/Stereoplot
 hasProcessingProvider=no
 
 changelog=1.0.2
+     Unreleased (branch 2701_JP)
+       **Styling shared with Crustal Flow Mode**
+       * Contour colour ramp chosen in Plot Options (with previews, and Reverse): a Matplotlib selection, the 40 Scientific Colour Maps 8 of F. Crameri (MIT licence, see LICENCE_ScientificColourMaps.txt), FreezeWarm and plasma (20 classes). The Kamb colour bar follows the ramp; coolwarm remains the default. The ramps are not registered globally in Matplotlib.
+       * Smaller default symbols for large datasets (5 below 300 points, 3.5 below 1500, 2.8 above) so the contours stay legible; saved style templates still set their own size.
+       * Plot font: Arial through the sans-serif family with DejaVu Sans as fallback (no "font not found" warnings when Arial is missing), and ASCII minus signs; same settings as Crustal Flow Mode and Geochemistry Plotting Tools.
+
      1.0.2 2026-11
        **Collapsible, resizable panels**
        * The Settings window is now a dockable panel of the QGIS main window: it opens docked on the right and can be moved to any side, tabbed with other panels, floated or closed (also listed under View > Panels). Clicking the Stereoplot Settings button while it is open brings it to the front. The panel rebuilds itself when the layer selection or the project changes, so its field lists always match the selected layers (unsaved changes are discarded when this happens).

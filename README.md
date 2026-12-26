@@ -18,6 +18,7 @@
 ### *Foundational and Related Work*
 - **Joe Kington** — `mplstereonet`, used for stereographic projection functionality.
 - **Daniel Childs** — original QGIS stereonet plugin concepts and implementation lineage.
+- **Fabio Crameri** — Scientific Colour Maps 8, bundled as contour colour ramps under the MIT licence (see `LICENCE_ScientificColourMaps.txt`): *Crameri, F., 2023. Scientific colour maps (version 8). Zenodo. [https://doi.org/10.5281/zenodo.1243862](https://doi.org/10.5281/zenodo.1243862).*
 Please also acknowledge these projects where appropriate.
 
 ### *Related Projects*
@@ -34,6 +35,11 @@ If you use **Stereoplot** together with **GEOL-QMAPS**, please also cite the GEO
 ---
 
 # Changelog 1.0.2
+
+       ### Unreleased (branch 2701_JP): styling shared with Crustal Flow Mode
+       - **Contour colour ramp**: choose the colour ramp of the Kamb contours and their colour bar in **Plot Options** (with a preview of each ramp, and **Reverse**): a Matplotlib selection, the 40 **Scientific Colour Maps 8** of Fabio Crameri (perceptually uniform and colour-blind friendly), **FreezeWarm** and **plasma (20 classes)**. `coolwarm` remains the default.
+       - **Symbol size**: smaller default symbols for large datasets (5 below 300 points, 3.5 below 1,500, 2.8 above), so the contours stay legible. Saved style templates still set their own size.
+       - **Font**: Arial with DejaVu Sans as fallback (no warnings when Arial is missing), with the same settings as Crustal Flow Mode and Geochemistry Plotting Tools.
 
        ### Collapsible, resizable panels
        - The **Settings** window is now a dockable panel of the QGIS main window: it opens docked on the right and can be moved to any side, tabbed with other panels, floated in its own window or closed (it is also listed under *View > Panels*). Clicking the **Stereoplot Settings** button while it is open brings it to the front. The panel rebuilds itself automatically when the layer selection or the project changes, so its field lists always match the selected layers (unsaved changes are discarded when this happens).
@@ -84,7 +90,7 @@ The plugin plots structural measurements from selected QGIS vector layers on **l
 | Processing provider | No |
 | Main plotting backend | Matplotlib + mplstereonet |
 | Supported geometry | Vector layers, primarily point layers containing structural attributes |
-| Licence | MIT licence, as provided in the repository |
+| Licence | MIT licence, as provided in the repository (bundled Scientific Colour Maps: MIT licence, © 2023 Fabio Crameri) |
 
 > [!IMPORTANT]
 > Make sure that the plugin version is compatible with your QGIS installation. If QGIS reports that the plugin is broken, first check that the plugin folder name, `metadata.txt`, bundled dependencies, and QGIS version are consistent.
@@ -282,6 +288,8 @@ The contours and related colourscale bar update dynamically when:
 - categories are hidden or shown;
 - filters are modified;
 - classification settings change.
+
+The colour ramp of the contours and of the colour bar is set by **Contour colour ramp** in **Plot Options** (default `coolwarm`). Tick **Reverse** to flip it. The list shows a preview of each ramp: a Matplotlib selection, the Scientific Colour Maps 8 (Crameri, 2023: `batlow`, `roma`, `vik`, `lajolla`, ...), FreezeWarm and plasma (20 classes).
 
 ![Contours](Contours.PNG)
 
