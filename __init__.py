@@ -2094,6 +2094,114 @@ class Stereonet:
             base_cache[key] = artist.get_zorder() if hasattr(artist, 'get_zorder') else 1.0
         artist.set_zorder(base_cache[key] + bonus)
 
+    @staticmethod
+    def _build_fid_subset_string(lyr, feature_ids):
+        """Subset string restricting `lyr` to `feature_ids`.
+
+        Uses the primary key field's stored *value* per feature (not the
+        internal QGIS feature ID), which PostGIS/Spatialite/GeoPackage need;
+        layers without a declared primary key (e.g. Shapefile) fall back to
+        OGR's FID pseudo-column.
+        """
+        try:
+            pk_indexes = lyr.dataProvider().pkAttributeIndexes()
+        except Exception:
+            pk_indexes = []
+        if pk_indexes:
+            pk_field = lyr.fields()[pk_indexes[0]].name()
+            values = []
+            for fid in feature_ids:
+                feature = lyr.getFeature(fid)
+                if not feature.isValid():
+                    continue
+                val = feature[pk_field]
+                if isinstance(val, (int, float)):
+                    values.append(str(val))
+                else:
+                    values.append("'{}'".format(str(val).replace("'", "''")))
+            if values:
+                return '"{}" IN ({})'.format(pk_field, ','.join(values))
+        return 'FID IN ({})'.format(','.join(str(fid) for fid in feature_ids))
+
+    def _add_layer_filter_section(self, fig, layers, replot_callback):
+        """Add the "Layer Filter" section (Filter Layer to Selected / Clear
+        Filter) to the interactive category panel just built for `fig`.
+
+        Mirrors the routine of the Geochemistry Plotting Tools plugin: it
+        reads QGIS's own layer selection (kept in sync with the plot's lasso/
+        click selection), applies it as each layer's subset string, then
+        closes `fig` and calls `replot_callback()` to redraw the filtered set.
+        """
+        controls = getattr(self, '_category_controls', None)
+        panel = controls.get('panel') if controls else None
+        if panel is None or panel.layout() is None or not layers:
+            return
+
+        def _filter_to_selected():
+            filtered, failed = [], []
+            for lyr in layers:
+                selected_ids = lyr.selectedFeatureIds()
+                if not selected_ids:
+                    continue
+                if lyr.setSubsetString(self._build_fid_subset_string(lyr, selected_ids)):
+                    # Some providers renumber feature IDs once a subset string
+                    # is applied; selectAll() keeps exactly the filtered
+                    # features selected for the replot.
+                    lyr.selectAll()
+                    filtered.append(lyr.name())
+                else:
+                    failed.append(lyr.name())
+            if not filtered and not failed:
+                QMessageBox.warning(
+                    panel, 'Warning',
+                    'No features are selected. Select points on the plot first '
+                    '(lasso, click, or shift-click), then filter.')
+                return
+            if failed:
+                QMessageBox.warning(
+                    panel, 'Filter failed',
+                    "Could not filter this layer's data source to the selection "
+                    f"for: {', '.join(failed)}.\nThis can happen with some data "
+                    "providers. As an alternative, use QGIS's Export > Save Selected "
+                    "Features As... to create a new layer from the selection.")
+            if filtered:
+                plt.close(fig)
+                replot_callback()
+
+        def _clear_filters():
+            cleared = [lyr.name() for lyr in layers
+                       if lyr.subsetString() and lyr.setSubsetString('')]
+            if not cleared:
+                QMessageBox.information(
+                    panel, 'No filter', "These layers aren't currently filtered.")
+
+        filter_group = QWidget(panel)
+        filter_layout = QVBoxLayout(filter_group)
+        filter_caption = QLabel(
+            "Turn the current plot selection (lasso, click, or shift-click) "
+            "into a QGIS layer filter, restricting the layer(s) to just those "
+            "features.", filter_group)
+        filter_caption.setWordWrap(True)
+        filter_layout.addWidget(filter_caption)
+        filter_btn_row = QHBoxLayout()
+        filter_to_selected_btn = QPushButton('Filter Layer to Selected', filter_group)
+        filter_to_selected_btn.setToolTip(
+            "Set each affected layer's filter to only the currently selected features.")
+        clear_filter_btn = QPushButton('Clear Filter', filter_group)
+        clear_filter_btn.setToolTip('Remove the filter from every layer used in this plot.')
+        filter_btn_row.addWidget(filter_to_selected_btn)
+        filter_btn_row.addWidget(clear_filter_btn)
+        filter_layout.addLayout(filter_btn_row)
+        filter_to_selected_btn.clicked.connect(lambda _checked=False: _filter_to_selected())
+        clear_filter_btn.clicked.connect(lambda _checked=False: _clear_filters())
+
+        filter_section = _CollapsibleSection('Layer Filter', filter_group, True)
+        add_panel_section = controls.get('add_panel_section')
+        if add_panel_section is not None:
+            add_panel_section(filter_section)
+        else:
+            panel.layout().addWidget(filter_section)
+
     def _open_category_panel(self, fig, artist_registry, category_counts=None,
                              category_styles=None, contour_update_callback=None,
                              girdle_update_callback=None,
@@ -4374,128 +4482,10 @@ class Stereonet:
                 fig.canvas.mpl_connect('motion_notify_event', _on_hover)
 
                 # Let the plot selection (lasso, click, or shift-click, all
-                # wired above) double as a QGIS layer filter. Added directly
-                # to the interactive category panel, which was already built
-                # by _open_category_panel() above.
-                #
-                # This mirrors the "Filter Layer to Selected"/"Clear Filter"
-                # routine from the Geochemistry Plotting Tools plugin: it
-                # reads QGIS's own layer selection (already kept in sync by
-                # _update_selection()'s selectByIds() calls above, so lasso/
-                # click/shift-click selections apply here too) rather than
-                # re-deriving it, and builds the subset string from the
-                # primary key field's actual stored *value* per selected
-                # feature - not the internal QGIS feature ID - which is what
-                # PostGIS/Spatialite/GeoPackage layers require. Layers with no
-                # declared primary key (e.g. Shapefile) fall back to OGR's
-                # FID pseudo-column.
-                controls = getattr(self, '_category_controls', None)
-                panel = controls.get('panel') if controls else None
-                if panel is not None and panel.layout() is not None:
-
-                    def _build_fid_subset_string(lyr, feature_ids):
-                        try:
-                            pk_indexes = lyr.dataProvider().pkAttributeIndexes()
-                        except Exception:
-                            pk_indexes = []
-
-                        if pk_indexes:
-                            pk_field = lyr.fields()[pk_indexes[0]].name()
-                            values = []
-                            for fid in feature_ids:
-                                feature = lyr.getFeature(fid)
-                                if not feature.isValid():
-                                    continue
-                                val = feature[pk_field]
-                                if isinstance(val, (int, float)):
-                                    values.append(str(val))
-                                else:
-                                    values.append("'{}'".format(str(val).replace("'", "''")))
-                            if values:
-                                return '"{}" IN ({})'.format(pk_field, ','.join(values))
-
-                        id_list = ','.join(str(fid) for fid in feature_ids)
-                        return f"FID IN ({id_list})"
-
-                    def _filter_to_selected():
-                        all_layers = {id(lyr): lyr for lyr, _ in sel_fids}
-                        filtered = []
-                        failed = []
-                        for lyr in all_layers.values():
-                            selected_ids = lyr.selectedFeatureIds()
-                            if not selected_ids:
-                                continue
-                            subset = _build_fid_subset_string(lyr, selected_ids)
-                            if lyr.setSubsetString(subset):
-                                # Re-select every (now sole) remaining feature.
-                                # Some providers renumber feature IDs once a
-                                # subset string is applied, which would
-                                # otherwise silently drop or shift the
-                                # selection - selectAll() sidesteps that, and
-                                # guarantees the replot below picks up exactly
-                                # the filtered features via selectedFeatures().
-                                lyr.selectAll()
-                                filtered.append(lyr.name())
-                            else:
-                                failed.append(lyr.name())
-                        if not filtered and not failed:
-                            QMessageBox.warning(
-                                panel, 'Warning',
-                                'No features are selected. Select points on the plot first '
-                                '(lasso, click, or shift-click), then filter.')
-                            return
-                        if failed:
-                            QMessageBox.warning(
-                                panel, 'Filter failed',
-                                "Could not filter this layer's data source to the selection "
-                                f"for: {', '.join(failed)}.\nThis can happen with some data "
-                                "providers. As an alternative, use QGIS's Export > Save Selected "
-                                "Features As... to create a new layer from the selection.")
-                        if filtered:
-                            # Regenerate the plot from the now-filtered
-                            # layer(s), so it shows only the selected/filtered
-                            # entities instead of the stale, previously-plotted
-                            # full set.
-                            plt.close(fig)
-                            self.contourPlot()
-
-                    def _clear_filters():
-                        all_layers = {id(lyr): lyr for lyr, _ in sel_fids}
-                        cleared = [lyr.name() for lyr in all_layers.values()
-                                   if lyr.subsetString() and lyr.setSubsetString('')]
-                        if not cleared:
-                            QMessageBox.information(
-                                panel, 'No filter', "These layers aren't currently filtered.")
-
-                    filter_group = QGroupBox('Layer Filter', panel)
-                    filter_layout = QVBoxLayout(filter_group)
-                    filter_caption = QLabel(
-                        "Turn the current plot selection (lasso, click, or shift-click) "
-                        "into a QGIS layer filter, restricting the layer(s) to just those "
-                        "features.", filter_group)
-                    filter_caption.setWordWrap(True)
-                    filter_layout.addWidget(filter_caption)
-
-                    filter_btn_row = QHBoxLayout()
-                    filter_to_selected_btn = QPushButton('Filter Layer to Selected', filter_group)
-                    filter_to_selected_btn.setToolTip(
-                        "Set each affected layer's filter to only the currently selected features.")
-                    clear_filter_btn = QPushButton('Clear Filter', filter_group)
-                    clear_filter_btn.setToolTip('Remove the filter from every layer used in this plot.')
-                    filter_btn_row.addWidget(filter_to_selected_btn)
-                    filter_btn_row.addWidget(clear_filter_btn)
-                    filter_layout.addLayout(filter_btn_row)
-
-                    filter_to_selected_btn.clicked.connect(_filter_to_selected)
-                    clear_filter_btn.clicked.connect(_clear_filters)
-
-                    filter_group.setTitle('')
-                    filter_section = _CollapsibleSection('Layer Filter', filter_group, True)
-                    add_panel_section = controls.get('add_panel_section')
-                    if add_panel_section is not None:
-                        add_panel_section(filter_section)
-                    else:
-                        panel.layout().addWidget(filter_section)
+                # wired above) double as a QGIS layer filter.
+                self._add_layer_filter_section(
+                    fig, list({id(lyr): lyr for lyr, _ in sel_fids}.values()),
+                    self.contourPlot)
 
             ax.set_title(layer.name() + " [# " + str(len(iter)) + "]", pad=24)
             plt.show()
