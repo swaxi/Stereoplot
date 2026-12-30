@@ -37,10 +37,10 @@ If you use **Stereoplot** together with **GEOL-QMAPS**, please also cite the GEO
 
 # Changelog 1.0.3
 
-       ### Styling shared with Crustal Flow Mode
+       ### Styling shared with Geochemistry Plotting Tools
        - **Contour colour ramp**: choose the colour ramp of the Kamb contours and their colour bar in **Plot Options** (with a preview of each ramp, and **Reverse**): a Matplotlib selection, the 40 **Scientific Colour Maps 8** of Fabio Crameri (perceptually uniform and colour-blind friendly), **FreezeWarm** and **plasma (20 classes)**. `coolwarm` remains the default.
        - **Symbol size**: smaller default symbols for large datasets (5 below 300 points, 3.5 below 1,500, 2.8 above), so the contours stay legible. Saved style templates still set their own size.
-       - **Font**: Arial with DejaVu Sans as fallback (no warnings when Arial is missing), with the same settings as Crustal Flow Mode and Geochemistry Plotting Tools.
+       - **Font**: Arial with DejaVu Sans as fallback (no warnings when Arial is missing), with the same settings as Geochemistry Plotting Tools.
        - **Colour by value**: colour the poles, lineations and great circles by a numeric field with a continuous colour ramp (**Classification** > **Colour by value**), with or without a classification. See [Colour by value](#colour-by-value).
        - **Plot without selecting**: when no feature of the layer is selected, the **Stereoplot** button plots all its features. Settings saved for another layer are no longer applied: the layer is plotted with the standard presets for its detected data type (colour-ramp choices are kept).
        - **Saved selections**: new **Selections** section in the plot window's panel, as in Geochemistry Plotting Tools. It recalls the selections made on the stereonet (with **◀** / **▶**), and saves them with a name and notes, kept with the layer in the QGIS project.
