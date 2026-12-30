@@ -7,21 +7,18 @@ version=1.0.3
 author=Julien Perret, Mark Jessell (Centre for Exploration Targeting, University of Western Australia)
 email=julien.perret@uwa.edu.au
 
-about=Displays geologic structural data on equal-area stereonets and rose diagrams.
+about=Displays geologic structural data (planes, lineations, and lineations with their bearing planes) on equal-area, lower-hemisphere stereonets and rose diagrams, directly from QGIS layers.
  Supports:
- - automatic structural data-type detection,
- - density contouring,
- - best-fit girdles,
- - plotting of mean or Kamb maximum orientation,
- - bearing-plane visualisation,
- - kinematic arrows,
- - attribute-based classification,
- - category styling,
- - dynamic filtering using QGIS expressions and by data live selection on plots,
- - interactive category visibility controls,
- - colouring by a numeric field and saved selections,
- - structural analysis: Fisher statistics, data quality checks, set finding, fold analysis,
-   intersections and angles, fabric shape diagrams and statistics export.
+ - automatic structural data-type and orientation field detection, with manual field assignment,
+ - poles, great circles, lineation-bearing planes and kinematic (hangingwall displacement) arrows,
+ - density contouring (Kamb with or without smoothing, Schmidt; filled contours; 40+ colour ramps),
+ - best-fit girdles with fabric statistics (Woodcock K and C),
+ - mean vector with Fisher kappa and alpha95 confidence cone, or Kamb maximum orientation, per category,
+ - attribute-based classification with interactive category visibility, drawing order and styling, and reusable style templates,
+ - colouring by a numeric field with a colour bar,
+ - filtering using QGIS expressions,
+ - two-way interactive selection: lasso or click on the stereonet to select on the map, saved selections, and layer filtering to the selection,
+ - structural analysis: data quality checks, automatic set finding, cylindrical fold analysis (fold axis, limbs, interlimb angle, axial plane), intersections and angles, Woodcock and Vollmer fabric shape diagrams, and statistics export to CSV.
 
 tracker=https://github.com/swaxi/Stereoplot/issues
 repository=https://github.com/swaxi/Stereoplot
