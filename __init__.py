@@ -39,8 +39,8 @@ from .mplstereonet import *
 from .mplstereonet import stereonet_math
 from qgis.core import *
 from qgis.gui import *
+import contextlib
 import os
-from qgis.core import QgsProject
 from math import asin,sin,degrees,radians,cos,tan,atan
 import json
 import re
@@ -799,10 +799,8 @@ class StereonetSettingsDialog(QWidget):
         then Classification and Data Filter; the groups scroll as needed.
         """
         self._fit_pending = False
-        try:
+        with contextlib.suppress(RuntimeError):  # the panel was deleted before the timer fired
             self._fit_to_contents_now()
-        except RuntimeError:  # the panel was deleted before the timer fired
-            pass
 
     def _fit_to_contents_now(self):
         splitter = self._settings_splitter
@@ -1568,11 +1566,9 @@ class Stereonet:
 
         dock = getattr(self, '_settings_dock', None)
         if dock is not None:
-            try:
+            with contextlib.suppress(TypeError, RuntimeError):  # already disconnected or deleted
                 self._settings_selection_model.selectionChanged.disconnect(
                     self._on_layer_selection_changed)
-            except (TypeError, RuntimeError):
-                pass
             self._settings_refresh_timer.stop()
             self.iface.removeDockWidget(dock)
             dock.deleteLater()
@@ -2780,20 +2776,19 @@ class Stereonet:
             _stats_display_ref[0]()
             fig.canvas.draw_idle()
 
+        # Filled with the legend widgets later, in the Qt branch.
+        legend_symbol_by_category = {}
+
         def _apply_all_category_styles():
             for category in categories:
                 _apply_category_style(category)
-                try:
+                if category in legend_symbol_by_category:
                     style = category_styles.get(category, self._default_category_style(0))
-                    if category in legend_symbol_by_category:
-                        legend_symbol_by_category[category].set_symbol_style(
-                            style.get('marker', 'o'), style.get('color', '#000000'),
-                            hollow=style.get('fill') == 'hollow')
-                        legend_symbol_by_category[category].setToolTip(
-                            f"{style.get('marker', 'o')} / {style.get('color', '#000000')}")
-                except NameError:
-                    # The legend widgets are defined later in the Qt branch.
-                    pass
+                    legend_symbol_by_category[category].set_symbol_style(
+                        style.get('marker', 'o'), style.get('color', '#000000'),
+                        hollow=style.get('fill') == 'hollow')
+                    legend_symbol_by_category[category].setToolTip(
+                        f"{style.get('marker', 'o')} / {style.get('color', '#000000')}")
             _refresh_category_visibility()
 
         def _refresh_category_visibility():
@@ -2871,7 +2866,7 @@ class Stereonet:
                 not enough height, the other sections are squeezed (and
                 scroll), bottom one first."""
                 panel_fit['pending'] = False
-                try:
+                with contextlib.suppress(RuntimeError):  # the plot window was closed before the timer fired
                     count = section_splitter.count()
                     if count == 0 or section_splitter.height() <= 0:
                         return
@@ -2911,8 +2906,6 @@ class Stereonet:
                     if (first_pass or changed) and panel_fit['repeats'] < 3:
                         panel_fit['repeats'] += 1
                         _queue_panel_fit(30)
-                except RuntimeError:  # the plot window was closed before the timer fired
-                    pass
 
             def _queue_panel_fit(delay_ms):
                 if panel_fit['pending']:
@@ -3476,7 +3469,6 @@ class Stereonet:
                     painter.end()
 
             legend_group = QGroupBox('', panel)
-            legend_symbol_by_category = {}
             legend_layout = QVBoxLayout(legend_group)
             legend_layout.setContentsMargins(8, 8, 8, 8)
             legend_layout.setSpacing(4)

@@ -146,11 +146,8 @@ def density_grid(*args, **kwargs):
     measurement = kwargs.get('measurement', 'poles')
     gridsize = kwargs.get('gridsize', 100)
     weights = kwargs.get('weights', None)
-    try:
-        gridsize = int(gridsize)
-        gridsize = (gridsize, gridsize)
-    except TypeError:
-        pass
+    if np.isscalar(gridsize):
+        gridsize = (int(gridsize), int(gridsize))
 
     func = {'poles':stereonet_math.pole,
             'lines':stereonet_math.line,
