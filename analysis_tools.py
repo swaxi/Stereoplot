@@ -660,6 +660,8 @@ class SetsDialog(QDialog):
         if self.source.count() > 1:
             row.addWidget(QLabel('Data:', self))
             row.addWidget(self.source)
+        else:   # single source: keep the combo for currentData(), but out of sight
+            self.source.hide()
         row.addWidget(QLabel('Number of sets:', self))
         self.count = QSpinBox(self)
         self.count.setRange(2, 8)

@@ -293,6 +293,7 @@ The contours and related colourscale bar update dynamically when:
 
 The colour ramp of the contours and of the colour bar is set by **Contour colour ramp** in **Plot Options** (default `coolwarm`). Tick **Reverse** to flip it. The list shows a preview of each ramp: a Matplotlib selection, the Scientific Colour Maps 8 (Crameri, 2023: `batlow`, `roma`, `vik`, `lajolla`, ...), FreezeWarm and plasma (20 classes).
 
+_Filled Kamb contours of 271 cleavage poles, with the `batlow` colour ramp_
 ![Contours](Contours.PNG)
 
 > [!TIP]
@@ -411,6 +412,9 @@ To colour the data by a numeric attribute (e.g. a temperature, a grade or an age
 - Poles, lineations, great circles and lineation-bearing planes take the colour of their value, and a colour bar labelled with the field (or its alias) is added under the net. Features without a value are grey.
 - Categories keep their symbol shape, size, fill, transparency, visibility and statistics. Their legend swatches turn grey, since colour now shows the value. Colour edits in the category panel then only apply to the mean/Kamb-maximum overlay and the kinematic arrows.
 
+_Cleavage poles coloured by their dip (`viridis` ramp)_
+![ColourByValue](ColourByValue.png)
+
 ### *7.4. Style Templates*
 Style templates can be:
 - saved;
@@ -491,7 +495,11 @@ Available controls:
 - **Orientation source** _(Lineations with Bearing Planes only, see below)_ - choose whether the statistic is computed from the lineation or from its bearing plane.
 - **Show mean or Kamb maximum orientation as label** - draws the reported orientation as a text label on the plot, with user-selectable font family and size. The label defaults to the category's own symbol colour and is drawn over a white background mask so it stays legible over other plotted lines and points.
 
+_Kamb maximum of the cleavage poles (pole to 178/79), drawn with its great circle (dashed) and label_
 ![KambMaximum](KambMaximum.PNG)
+
+_Mean vector of each lineation type, with its label (plunge→bearing, κ and α95) and its Fisher α95 confidence cone_
+![FisherStatistics](FisherStatistics.png)
 
 > [!TIP]
 > The contour maximum can be a more representative summary than the mean for polymodal fold or fault populations, where the arithmetic/spherical mean may fall between two real clusters rather than on either of them.
@@ -514,7 +522,7 @@ The interactive category panel also includes **Filter Layer to Selected** and **
 
 This is useful for isolating a sub-population identified via lasso/click selection (_e.g.,_ one limb of a fold, or a single fault population) for further analysis, export, or use in other QGIS views, without leaving the plotting window.
 
-_The fold limbs selected in the stereonet are turned into a layer filter (filter icon in the **Layers** panel), and the plot is regenerated with these 55 measurements only_
+_The fold limbs selected in the stereonet are turned into a layer filter (filter icon in the **Layers** panel), and the plot is regenerated with these 37 measurements only_
 ![LayerFilter](LayerFilter.png)
 
 ### *7.9. Analysis Tools*
@@ -532,6 +540,15 @@ The **Analysis** section of the plot window's panel works on the categories curr
   The results are drawn on the stereonet and summarised in a text box (lower left, included in exported figures) and in the panel. These expanded fold analysis tools are inspired by the [Structural Logger](https://lvirnes.github.io/Structural_Logger/) app designed by Lauri Virnes (Centre for Exploration Targeting, The University of Western Australia).
 - **Intersections and angles…** - pick two orientations among the category means, the sets found and the fold analysis results: two planes give their **intersection lineation** and the angle between them (_e.g.,_ a bedding-cleavage intersection, to compare with a measured fold axis), two lines the angle between them and the plane containing both, and a line and a plane the angle between them and the line's projection onto the plane, with its rake. The result can be drawn on the stereonet.
 - **Fabric shape diagrams…** - tick the groups of measurements to compare, several at once: **all the data**, each **category** (those shown are ticked by default), the **sets** of the last **Find sets**, and the **saved selections** (see *7.6*). Tick one or both diagrams (hover over their names for an explanation of what they show and how to read them); **Plot** opens the **Woodcock (1977)** diagram (ln(S1/S2) against ln(S2/S3), with the K = 1 cluster/girdle line and lines of equal C) and the **Vollmer (1990)** point-girdle-random (PGR) triangle, with one point per group (hollow for poles, filled for lineations), to compare the fabric of structural domains.
+
+_Fold analysis of the bedding: fold axis 33→347 ± 18° with its confidence cone, limbs, axial plane 341/81 and interlimb angle 48° (close, upright fold)_
+![FoldAnalysis](FoldAnalysis.png)
+
+_Find sets: three cleavage sets, with their mean orientation, κ and α95, drawn on the stereonet_
+![FindSets](FindSets.png)
+
+_Fabric shape diagrams of all the cleavage data and of the three sets: Woodcock (1977, left) and Vollmer (1990, right)_
+![FabricShape](FabricShape.png)
 
 ---
 

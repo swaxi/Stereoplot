@@ -1559,10 +1559,12 @@ class Stereonet:
         self.iface.addToolBarIcon(self.settingsAction)
 
     def unload(self):
-        self.iface.removeToolBarIcon(self.contourAction)
-        del self.contourAction
-        self.iface.removeToolBarIcon(self.settingsAction)
-        del self.settingsAction
+        # deleteLater: the actions are children of the main window, which would
+        # otherwise keep them (stale duplicates after a plugin reload).
+        for action in (self.contourAction, self.settingsAction):
+            self.iface.removeToolBarIcon(action)
+            action.deleteLater()
+        del self.contourAction, self.settingsAction
 
         dock = getattr(self, '_settings_dock', None)
         if dock is not None:
