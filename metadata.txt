@@ -30,10 +30,10 @@ hasProcessingProvider=no
 
 changelog=1.0.3
      1.0.3 2027-01
-       **Styling shared with Crustal Flow Mode**
+       **Styling shared with Geochemistry Plotting Tools**
        * Contour colour ramp chosen in Plot Options (with previews, and Reverse): a Matplotlib selection, the 40 Scientific Colour Maps 8 of F. Crameri (MIT licence, see LICENCE_ScientificColourMaps.txt), FreezeWarm and plasma (20 classes). The Kamb colour bar follows the ramp; coolwarm remains the default. The ramps are not registered globally in Matplotlib.
        * Smaller default symbols for large datasets (5 below 300 points, 3.5 below 1500, 2.8 above) so the contours stay legible; saved style templates still set their own size.
-       * Plot font: Arial through the sans-serif family with DejaVu Sans as fallback (no "font not found" warnings when Arial is missing), and ASCII minus signs; same settings as Crustal Flow Mode and Geochemistry Plotting Tools.
+       * Plot font: Arial through the sans-serif family with DejaVu Sans as fallback (no "font not found" warnings when Arial is missing), and ASCII minus signs; same settings as Geochemistry Plotting Tools.
        * Colour by value (Classification group): colour the poles, lineations and great circles by a numeric field with a continuous colour ramp (same ramps, Reverse, Log scale), with or without a classification; a colour bar is added under the net. Categories keep their symbol shapes, sizes, visibility and statistics; features without a value are grey.
        * When no feature of the layer is selected, the Stereoplot button now plots all its features (previously nothing was plotted). Settings saved for another layer are no longer applied to the layer being plotted: it is plotted with the standard presets for its detected data type (Planes Only, Lineations Only or Lineations with Bearing Planes, with contours), keeping the colour-ramp choices.
        * New Selections section in the plot window's panel (as in Geochemistry Plotting Tools): recall the selections made on the stereonet during the session (list, previous/next), save the current one with a name and notes (kept on the layer, so in the QGIS project, and listed in later plots of the layer), or delete one.
