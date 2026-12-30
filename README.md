@@ -1,6 +1,6 @@
 # Stereoplot QGIS Plugin: Interactive Structural Data Plotting and Analysis Tool ![Stereoplot icon](icon.png)  
 *author: [Julien Perret](mailto:julien.perret@uwa.edu.au) & [Mark Jessell](mailto:mark.jessell@uwa.edu.au)*  
-*version 1.0.2 - September 2026*
+*version 1.0.3 - January 2027*
 
 ## 🎬 Introduction video
 
@@ -18,6 +18,8 @@
 ### *Foundational and Related Work*
 - **Joe Kington** — `mplstereonet`, used for stereographic projection functionality.
 - **Daniel Childs** — original QGIS stereonet plugin concepts and implementation lineage.
+- **Fabio Crameri** — Scientific Colour Maps 8, bundled as colour ramps under the MIT licence (see `LICENCE_ScientificColourMaps.txt`): *Crameri, F., 2023. Scientific colour maps (version 8). Zenodo. [https://doi.org/10.5281/zenodo.1243862](https://doi.org/10.5281/zenodo.1243862).*
+- **Lauri Virnes** (Centre for Exploration Targeting, The University of Western Australia) — the expanded fold analysis tools (fold axis with confidence cone, limbs, interlimb angle and axial plane; see [7.9](#79-analysis-tools)) are inspired by his [Structural Logger](https://lvirnes.github.io/Structural_Logger/) app.
 Please also acknowledge these projects where appropriate.
 
 ### *Related Projects*
@@ -33,20 +35,20 @@ If you use **Stereoplot** together with **GEOL-QMAPS**, please also cite the GEO
 
 ---
 
-# Changelog 1.0.2
+# Changelog 1.0.3
 
-       ### Collapsible, resizable panels
-       - The **Settings** window is now a dockable panel of the QGIS main window: it opens docked on the right and can be moved to any side, tabbed with other panels, floated in its own window or closed (it is also listed under *View > Panels*). Clicking the **Stereoplot Settings** button while it is open brings it to the front. The panel rebuilds itself automatically when the layer selection or the project changes, so its field lists always match the selected layers (unsaved changes are discarded when this happens).
-       - The **Settings** panel is now made of four collapsible groups - **Plot Options** (the checkboxes, data type and arrow position), **Orientation Measurement Field Assignment**, **Classification** and **Data Filter** - separated by three draggable bars. Click a group's header to collapse or expand it; when floating, the panel automatically resizes to fit its groups whenever one is collapsed or expanded, and when docked the groups share the dock's height.
-       - A single **Update Settings and Plot** button now sits at the bottom of the Settings panel: it saves the settings and generates the plot (same as clicking the **Stereoplot** icon) while keeping the panel open, so settings can be adjusted and the plot regenerated without reopening it. Neither QGIS nor the plot windows are blocked while it is open.
-       - The category panel in the plot window can now be collapsed/expanded with a button in its title bar, docked to any side of the plot window (or floated), and resized by dragging the bars between it and the plot and between each of its sections.
-       - Each section of the category panel (**Statistics**, **Style Management**, **Classification**, **Legend** and **Layer Filter**) can be collapsed/expanded by clicking its header; **Style Management** starts collapsed.
-       - Fixed the spelling of "Orientation Measurement Field Assignment".
+       ### Styling shared with Crustal Flow Mode
+       - **Contour colour ramp**: choose the colour ramp of the Kamb contours and their colour bar in **Plot Options** (with a preview of each ramp, and **Reverse**): a Matplotlib selection, the 40 **Scientific Colour Maps 8** of Fabio Crameri (perceptually uniform and colour-blind friendly), **FreezeWarm** and **plasma (20 classes)**. `coolwarm` remains the default.
+       - **Symbol size**: smaller default symbols for large datasets (5 below 300 points, 3.5 below 1,500, 2.8 above), so the contours stay legible. Saved style templates still set their own size.
+       - **Font**: Arial with DejaVu Sans as fallback (no warnings when Arial is missing), with the same settings as Crustal Flow Mode and Geochemistry Plotting Tools.
+       - **Colour by value**: colour the poles, lineations and great circles by a numeric field with a continuous colour ramp (**Classification** > **Colour by value**), with or without a classification. See [Colour by value](#colour-by-value).
+       - **Plot without selecting**: when no feature of the layer is selected, the **Stereoplot** button plots all its features. Settings saved for another layer are no longer applied: the layer is plotted with the standard presets for its detected data type (colour-ramp choices are kept).
+       - **Saved selections**: new **Selections** section in the plot window's panel, as in Geochemistry Plotting Tools. It recalls the selections made on the stereonet (with **◀** / **▶**), and saves them with a name and notes, kept with the layer in the QGIS project.
 
-       ### Dependencies & QGIS 4 (Qt6)
-       - Renamed `Requirements.txt` to `requirements.txt`: qpip only reads a file named exactly `requirements.txt`, so the capitalised file was ignored on case-sensitive systems (Linux).
-       - `requirements.txt` now declares minimum versions only (`numpy>=1.21`, `matplotlib>=3.5`), harmonised with GEOL-QMAPS and Geochemistry Plotting Tools. The previous upper caps (`numpy<2.0`, `matplotlib<3.12`) conflicted with the numpy 2.x shipped by QGIS 3.44 and QGIS 4, making qpip install an older duplicate numpy that shadows QGIS's own. qpip is now declared as a plugin dependency, so the Plugin Manager offers to install it with the plugin.
-       - QGIS 4: confirmed compatible - QGIS 4 decides compatibility from `qgisMaximumVersion` (4.99), the `supportsQt6` flag being obsolete.
+       ### Structural analysis
+       - **Contouring options**: choose the contouring method in **Plot Options** (Kamb with exponential or linear smoothing, Kamb without smoothing, or Schmidt with a 1% counting circle), the Kamb counting area (σ, default 1.5 as before), and **Filled** contours. The colour bar is labelled with the units of the method. See [Contours](#contours).
+       - **Fisher statistics**: the mean vector of each category is now the axial Fisher mean (opposite ends of a line no longer cancel out), and its label gives the concentration **κ** and the 95% confidence cone **α95**, which can be drawn around the mean (**Show Fisher α95 confidence cone**). See [7.7](#77-category-orientation-statistics-mean--kamb-maximum).
+       - **Analysis tools**: new **Analysis** section in the plot window's panel, to **check data quality** (impossible values, lineations plunging more than their plane, lineations off their plane; flagged features can be selected or flagged in a field), **export statistics** of every category to CSV, **find sets** automatically, run a **fold analysis** (fold axis with confidence cone, limbs, interlimb angle and axial plane, classified after Fleuty, 1964; inspired by the Structural Logger app of Lauri Virnes, CET, UWA), compute **intersections and angles**, and draw **fabric shape diagrams** (Woodcock and Vollmer). See [7.9](#79-analysis-tools).
 
 
 Full changelog: <a href="https://github.com/swaxi/Stereoplot/blob/main/metadata.txt">Metadata</a> 
@@ -84,7 +86,7 @@ The plugin plots structural measurements from selected QGIS vector layers on **l
 | Processing provider | No |
 | Main plotting backend | Matplotlib + mplstereonet |
 | Supported geometry | Vector layers, primarily point layers containing structural attributes |
-| Licence | MIT licence, as provided in the repository |
+| Licence | MIT licence, as provided in the repository (bundled Scientific Colour Maps: MIT licence, © 2023 Fabio Crameri) |
 
 > [!IMPORTANT]
 > Make sure that the plugin version is compatible with your QGIS installation. If QGIS reports that the plugin is broken, first check that the plugin folder name, `metadata.txt`, bundled dependencies, and QGIS version are consistent.
@@ -202,7 +204,7 @@ The plugin inspects the selected layer and attempts to detect whether it contain
 > A default plotting mode is defined for each, but open the _Settings_ menu to define preferences (see below).
 
 #### 5.1.2. Select the features to plot
-Use standard QGIS selection tools (_e.g.,_ **Select Features by Area or Single Click**, **Select by Expression**, or **Select by Location**) to select the features to be plotted in the selected layer.
+Use standard QGIS selection tools (_e.g.,_ **Select Features by Area or Single Click**, **Select by Expression**, or **Select by Location**) to select the features to be plotted in the selected layer. This step is optional: when no feature of the layer is selected, all its features are plotted.
 
 > [!CAUTION]
 > The QGIS **Identify Features** tool does not create a feature selection. Use a true selection tool, such as **Select Features by Area or Single Click**, **Select by Expression**, or **Select by Location**.
@@ -237,7 +239,9 @@ The panel's four groups - **Plot Options**, **Orientation Measurement Field Assi
 
 #### 5.1.4. Generate the plot
 Click the **Stereoplot** button.
-**Stereoplot** reads the selected features, extracts recognised structural fields, applies any active filter or classification, and opens the plot window from which further styling and export functionalities are available.
+**Stereoplot** reads the selected features (or all the layer's features if none is selected), extracts recognised structural fields, applies any active filter or classification, and opens the plot window from which further styling and export functionalities are available.
+
+The settings saved in **Stereoplot Settings** apply to the layer they were saved for. For any other layer, clicking **Stereoplot** directly plots it with the standard presets for its detected data type (poles or lineations with Kamb contours, no classification or filter), keeping only your colour-ramp choices. Open the settings and click **Update Settings and Plot** to configure that layer.
 
 ---
 
@@ -277,12 +281,19 @@ Different plotting options are available depending on the data type to plot.
 ![GreatCircles](GreatCircles.PNG)
 
 ##### Contours
-Generates Kamb contour lines (sigma-level) for the poles-to-planes or lineation dataset plotted in the stereonet.
+Generates density contour lines for the poles-to-planes or lineation dataset plotted in the stereonet. The method is set by **Contouring method** in **Plot Options**:
+- **Kamb, exponential smoothing** (default), **Kamb, linear smoothing** or **Kamb, no smoothing**: the counting area adapts to the number of measurements, and contours are in standard deviations (σ) above a uniform distribution. **σ** sets the size of the counting area (default 1.5; larger values give smoother contours).
+- **Schmidt (1% area)**: the classic 1% counting circle, with contours in multiples of a uniform density.
+
+Tick **Filled** to fill the contour intervals with the colour ramp, under the contour lines.
 The contours and related colourscale bar update dynamically when:
 - categories are hidden or shown;
 - filters are modified;
 - classification settings change.
 
+The colour ramp of the contours and of the colour bar is set by **Contour colour ramp** in **Plot Options** (default `coolwarm`). Tick **Reverse** to flip it. The list shows a preview of each ramp: a Matplotlib selection, the Scientific Colour Maps 8 (Crameri, 2023: `batlow`, `roma`, `vik`, `lajolla`, ...), FreezeWarm and plasma (20 classes).
+
+_Filled Kamb contours of 271 cleavage poles, with the `batlow` colour ramp_
 ![Contours](Contours.PNG)
 
 > [!TIP]
@@ -395,6 +406,15 @@ Supported styling options include:
 - transparency;
 - arrow colour.
 
+#### Colour by value
+To colour the data by a numeric attribute (e.g. a temperature, a grade or an age) instead of by category, pick the field in **Colour by value** in the **Classification** group of the settings panel. This works with or without a classification. Choose the **Colour ramp** (the same ramps as the contours, default `viridis`), and tick **Reverse** or **Log scale** if needed (on a log scale, values ≤ 0 are grey).
+
+- Poles, lineations, great circles and lineation-bearing planes take the colour of their value, and a colour bar labelled with the field (or its alias) is added under the net. Features without a value are grey.
+- Categories keep their symbol shape, size, fill, transparency, visibility and statistics. Their legend swatches turn grey, since colour now shows the value. Colour edits in the category panel then only apply to the mean/Kamb-maximum overlay and the kinematic arrows.
+
+_Cleavage poles coloured by their dip (`viridis` ramp)_
+![ColourByValue](ColourByValue.png)
+
 ### *7.4. Style Templates*
 Style templates can be:
 - saved;
@@ -454,6 +474,8 @@ To select data interactively:
 3. Hold **Ctrl** while clicking or drawing another lasso selection to add features from the current selection.
 6. Selected features are surounded by a red halo and are automatically highlighted/selected in the source QGIS layer and attribute table.
 
+**Saving selections:** the **Selections** section of the plot window's panel lists the selections made on the stereonet during the session (the most recent 30). Pick one, or step through them with **◀** / **▶**, to select those features again on the plot and in the layer. **Save…** gives the current selection a name and notes; saved selections (marked ★) are kept with the layer in the QGIS project and are listed in every later plot of that layer. **Delete** removes the selection shown in the list; the features stay selected.
+
 _a - All bedding measurements plotted, whose poles define a girdle (i.e., a fold of axis β = 33/347), are selected in QGIS, and thus highlighted in the map canvas_
 ![InteractiveDataSelection1](InteractiveDataSelection1.PNG)
 
@@ -468,11 +490,16 @@ The interactive category panel can reveal a representative-orientation overlay f
 
 Available controls:
 - **Show mean or Kamb maximum orientation** - reveals the overlay and fades the individual points behind it, with an adjustable background opacity.
-- **Statistic** - choose between the spherical (Fisher) **mean vector**, or the **contour maximum**, _i.e.,_ the peak of a per-category Kamb density grid (using the same exponential-smoothing method as the plot's own density contours). The two can differ meaningfully for multi-modal or non-Fisherian scatter.
+- **Statistic** - choose between the spherical (Fisher) **mean vector**, or the **contour maximum**, _i.e.,_ the peak of a per-category density grid (using the same contouring method as the plot's own density contours). The two can differ meaningfully for multi-modal or non-Fisherian scatter. The mean is axial: the measurements are first turned towards their principal axis, so lines plunging gently in opposite directions don't cancel out. Its label also gives the Fisher concentration **κ** (the higher, the tighter the cluster) and the radius **α95** of the 95% confidence cone of the mean.
+- **Show Fisher α95 confidence cone** - draws the α95 cone around each category's mean, in the category's colour. It becomes available once **Show mean or Kamb maximum orientation** is ticked with **Statistic** set to **Mean vector**.
 - **Orientation source** _(Lineations with Bearing Planes only, see below)_ - choose whether the statistic is computed from the lineation or from its bearing plane.
 - **Show mean or Kamb maximum orientation as label** - draws the reported orientation as a text label on the plot, with user-selectable font family and size. The label defaults to the category's own symbol colour and is drawn over a white background mask so it stays legible over other plotted lines and points.
 
+_Kamb maximum of the cleavage poles (pole to 178/79), drawn with its great circle (dashed) and label_
 ![KambMaximum](KambMaximum.PNG)
+
+_Mean vector of each lineation type, with its label (plunge→bearing, κ and α95) and its Fisher α95 confidence cone_
+![FisherStatistics](FisherStatistics.png)
 
 > [!TIP]
 > The contour maximum can be a more representative summary than the mean for polymodal fold or fault populations, where the arithmetic/spherical mean may fall between two real clusters rather than on either of them.
@@ -495,8 +522,33 @@ The interactive category panel also includes **Filter Layer to Selected** and **
 
 This is useful for isolating a sub-population identified via lasso/click selection (_e.g.,_ one limb of a fold, or a single fault population) for further analysis, export, or use in other QGIS views, without leaving the plotting window.
 
-_The fold limbs selected in the stereonet are turned into a layer filter (filter icon in the **Layers** panel), and the plot is regenerated with these 55 measurements only_
+_The fold limbs selected in the stereonet are turned into a layer filter (filter icon in the **Layers** panel), and the plot is regenerated with these 37 measurements only_
 ![LayerFilter](LayerFilter.png)
+
+### *7.9. Analysis Tools*
+The **Analysis** section of the plot window's panel works on the categories currently shown (hide categories to analyse a sub-population). Planes are analysed through their poles; in **Lineations with Bearing Planes** mode, both the bearing planes and the lineations are available.
+
+- **Check data quality…** - lists the plotted features with dips or plunges outside 0-90°, azimuths outside 0-360°, lineations plunging more steeply than the plane they lie on, and lineations further from their plane than a tolerance (default 10°). **Select flagged** selects them in their layer; **Write flags to field…** writes the issues to a text field (default `QA_flag`, empty for clean features), for example to filter or correct them.
+- **Export statistics…** - saves a CSV table with, for each source (poles, lineations) and category shown, plus all of them together: the number of measurements, the mean orientation, the mean resultant length R, Fisher κ and α95, the density maximum, the eigenvalues S1-S3 and the E1 and E3 axes of the orientation tensor, the Woodcock K and C, the fabric type (cluster, girdle or transitional) and the Vollmer P, G and R.
+- **Find sets…** - splits the measurements into 2 to 8 sets by spherical k-means (axial, deterministic), for example joint sets or the two limbs of a fold. The table gives the mean, κ and α95 of each set (hover over the κ and α95 headers for what they mean and how to read their values: κ > 50 is a tight cluster, α95 < 5° a well-constrained mean); the sets can be drawn on the stereonet (mean, cone and, for planes, great circle), and **Write set number to field…** writes each measurement's set (default field `Set`), to classify by it.
+- **Fold analysis** _(planes)_ - cylindrical fold analysis of the planes shown, updated when categories are hidden or shown:
+  - the **fold axis** (π-axis): pole to the best-fit girdle of the poles, with a 95% confidence cone obtained by bootstrapping, and its plunge class;
+  - the two **limbs** (mean limb planes and poles, from **Find sets** with 2 sets);
+  - the **interlimb angle**, classified after Fleuty (1964): gentle, open, close, tight or isoclinal;
+  - the **axial plane**: the plane containing the fold axis and bisecting the limbs, and its dip class (upright to recumbent).
+
+  The results are drawn on the stereonet and summarised in a text box (lower left, included in exported figures) and in the panel. These expanded fold analysis tools are inspired by the [Structural Logger](https://lvirnes.github.io/Structural_Logger/) app designed by Lauri Virnes (Centre for Exploration Targeting, The University of Western Australia).
+- **Intersections and angles…** - pick two orientations among the category means, the sets found and the fold analysis results: two planes give their **intersection lineation** and the angle between them (_e.g.,_ a bedding-cleavage intersection, to compare with a measured fold axis), two lines the angle between them and the plane containing both, and a line and a plane the angle between them and the line's projection onto the plane, with its rake. The result can be drawn on the stereonet.
+- **Fabric shape diagrams…** - tick the groups of measurements to compare, several at once: **all the data**, each **category** (those shown are ticked by default), the **sets** of the last **Find sets**, and the **saved selections** (see *7.6*). Tick one or both diagrams (hover over their names for an explanation of what they show and how to read them); **Plot** opens the **Woodcock (1977)** diagram (ln(S1/S2) against ln(S2/S3), with the K = 1 cluster/girdle line and lines of equal C) and the **Vollmer (1990)** point-girdle-random (PGR) triangle, with one point per group (hollow for poles, filled for lineations), to compare the fabric of structural domains.
+
+_Fold analysis of the bedding: fold axis 33→347 ± 18° with its confidence cone, limbs, axial plane 341/81 and interlimb angle 48° (close, upright fold)_
+![FoldAnalysis](FoldAnalysis.png)
+
+_Find sets: three cleavage sets, with their mean orientation, κ and α95, drawn on the stereonet_
+![FindSets](FindSets.png)
+
+_Fabric shape diagrams of all the cleavage data and of the three sets: Woodcock (1977, left) and Vollmer (1990, right)_
+![FabricShape](FabricShape.png)
 
 ---
 

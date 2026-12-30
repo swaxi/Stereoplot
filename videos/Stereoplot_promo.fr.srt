@@ -1,115 +1,124 @@
 1
-00:00:00,300 --> 00:00:04,400
+00:00:00,300 --> 00:00:04,300
 Stereoplot
 Tracé interactif de données structurales dans QGIS
 
 2
-00:00:04,800 --> 00:00:09,400
+00:00:04,700 --> 00:00:09,500
 Tirer le meilleur parti de vos données structurales
-A : stratification et plissement · B : plis et linéations · C : grands jeux de données et statistiques
+A : stratification et analyse de pli · B : plis et linéations · C : grands jeux de données
 
 3
-00:00:09,800 --> 00:00:12,000
+00:00:09,900 --> 00:00:11,900
 A · Analyse du comportement de la stratification
 Révéler le plissement
 
 4
-00:00:12,250 --> 00:00:17,050
+00:00:12,150 --> 00:00:17,350
 Nous partons de 61 mesures de stratification
-Zoom sur la carte : symboles de direction et pendage avec leurs valeurs
+Zoom sur la carte : symboles de direction et de pendage
 
 5
-00:00:17,250 --> 00:00:22,050
+00:00:17,550 --> 00:00:22,550
 Sélectionnez-les et ouvrez le panneau de réglages
 Champs d’orientation détectés automatiquement ; guirlande ajustée activée
 
 6
-00:00:22,250 --> 00:00:25,450
+00:00:22,750 --> 00:00:26,550
 Les pôles de la stratification s’alignent sur un grand cercle
-La guirlande ajustée révèle un pli
+La guirlande ajustée révèle un pli : β = 33/347
 
 7
-00:00:25,650 --> 00:00:28,250
-Pôle de la guirlande β = 33/347 : l’axe du pli
-Coefficient K de Woodcock et intensité C affichés sur le diagramme
+00:00:26,750 --> 00:00:29,550
+Nouveau : analyse de pli
+Axe du pli avec son cône de confiance, flancs et plan axial
 
 8
-00:00:28,450 --> 00:00:31,250
+00:00:29,750 --> 00:00:32,550
+Un pli serré (48°) et droit
+Axe 33→347 ± 18°, plan axial 341/81
+
+9
+00:00:32,750 --> 00:00:35,550
 Quels pôles pourraient correspondre à la charnière ?
 Tracez une sélection à main levée sur le stéréogramme
 
-9
-00:00:31,450 --> 00:00:33,650
-Les pôles sélectionnés sont mis en évidence
-Ctrl ajoute à la sélection
-
 10
-00:00:33,850 --> 00:00:38,850
-…et localisés sur la carte en même temps
-La sélection est partagée avec la couche et la table attributaire
+00:00:35,750 --> 00:00:38,150
+Les pôles sélectionnés sont mis en évidence
+Maj ajoute à la sélection ; les sélections peuvent être enregistrées
 
 11
-00:00:39,200 --> 00:00:41,400
+00:00:38,350 --> 00:00:43,550
+…et localisés sur la carte en même temps
+Zoomez pour voir de quels affleurements ils proviennent
+
+12
+00:00:43,900 --> 00:00:45,900
 B · Comparaison avec les mesures de plis et de linéations
 Les structures mesurées concordent-elles avec la stratification ?
 
-12
-00:00:41,650 --> 00:00:44,850
-Mesures de plis : axes et plans axiaux
-Linéations avec plans porteurs, sans guirlande
-
 13
-00:00:45,050 --> 00:00:46,850
-Classés par concavité
-Les plis M, S et Z ont chacun leur couleur
+00:00:46,150 --> 00:00:49,150
+Mesures de plis : axes et plans axiaux
+Linéations avec plans porteurs, classées par concavité
 
 14
-00:00:47,050 --> 00:00:52,450
-Certains axes de plis mesurés se placent près de β
-Comparables à l’axe de pli révélé par la guirlande ajustée sur la stratification
+00:00:49,350 --> 00:00:53,350
+Plis M, S et Z, chacun avec sa couleur
+Comparez les axes de plis mesurés avec β
 
 15
-00:00:52,650 --> 00:00:57,450
+00:00:53,550 --> 00:00:56,350
 Linéations, classées par type
 Linéations d’intersection (Li) et d’étirement (Ls)
 
 16
-00:00:57,650 --> 00:01:02,450
-Les linéations d’intersection suivent l’axe du pli
-Li seules : le groupe nord se place sur β
+00:00:56,550 --> 00:01:00,950
+Nouveau : statistiques de Fisher par catégorie
+Moyenne, κ et cône α95 : Ls 27→353, proche de β
 
 17
-00:01:02,800 --> 00:01:05,000
-C · Interprétation de grands jeux de données et statistiques
+00:01:01,300 --> 00:01:03,300
+C · Grands jeux de données
 271 mesures de schistosité
 
 18
-00:01:05,250 --> 00:01:07,650
-Foliation–schistosité : 271 mesures
-Zoom sur toutes les entités de la couche
+00:01:03,550 --> 00:01:06,150
+Nouvelles options de contours
+Méthodes de Kamb ou de Schmidt, contours remplis, plus de 40 rampes de couleurs
 
 19
-00:01:07,850 --> 00:01:10,650
-Contours de Kamb des pôles
-Sans grands cercles ni guirlande : seule la fabrique
+00:01:06,350 --> 00:01:09,750
+Contours de Kamb remplis de 271 pôles de schistosité
+Avec la palette scientifique batlow
 
 20
-00:01:10,850 --> 00:01:13,450
-Vecteur moyen, pour référence
-Superpositions par catégorie, avec étiquettes d’orientation
+00:01:09,950 --> 00:01:13,350
+Maximum de Kamb : schistosité N–S redressée (178/79)
+Parallèle au plan axial : une fabrique de plan axial
 
 21
-00:01:13,650 --> 00:01:17,850
-Maximum de Kamb : schistosité N–S redressée (178/79)
-Elle contient l’axe du pli : une fabrique de plan axial
+00:01:13,550 --> 00:01:16,950
+Nouveau : recherche automatique de familles
+Trois familles de schistosité avec orientation moyenne et α95
 
 22
-00:01:18,200 --> 00:01:24,300
-Tout dans un seul panneau QGIS
-Stéréogrammes, contours, guirlandes, statistiques, classification et sélection
+00:01:17,150 --> 00:01:20,350
+Diagrammes de forme de fabrique
+Woodcock (1977) et Vollmer (1990)
 
 23
-00:01:24,700 --> 00:01:28,800
-Libre et open source (MIT)
-Disponible dans le gestionnaire d’extensions QGIS · github.com/swaxi/Stereoplot
+00:01:20,550 --> 00:01:24,150
+Nouveau : couleur selon une valeur
+Tout champ numérique, ici le pendage, avec une barre de couleurs
+
+24
+00:01:24,500 --> 00:01:30,500
+Tout dans un seul panneau QGIS
+
+25
+00:01:30,900 --> 00:01:35,100
+Libre et open source
+github.com/swaxi/Stereoplot
 

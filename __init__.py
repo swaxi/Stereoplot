@@ -32,6 +32,7 @@ from matplotlib.path import Path
 from matplotlib.patches import FancyArrowPatch
 from matplotlib.colors import Normalize
 from matplotlib.lines import Line2D
+from matplotlib.markers import MarkerStyle
 from matplotlib.widgets import CheckButtons, Button
 from collections import defaultdict
 from .mplstereonet import *
@@ -43,12 +44,49 @@ from qgis.core import QgsProject
 from math import asin,sin,degrees,radians,cos,tan,atan
 import json
 import re
+from datetime import datetime
 
-# Use Arial for all Matplotlib-rendered plot text when available.
-# Matplotlib will fall back to DejaVu Sans if Arial is not installed.
+from .colour_scales import get_cmap, populate_ramp_combo, value_colour_bar, value_colours
+from . import structural_analysis as sa
+from .analysis_tools import AnalysisTools
+
+
+def _cfg_bool(value):
+    """Boolean from a setting stored as bool or as 'true'/'1' text (QSettings)."""
+    return str(value).lower() in ('true', '1')
+
+
+# Density contouring methods of mplstereonet: (setting value, label shown,
+# colour bar label). Kamb methods are in standard deviations above a uniform
+# distribution; Schmidt in multiples of uniform density (1% counting circle).
+CONTOUR_METHODS = (
+    ('exponential_kamb', 'Kamb, exponential smoothing', 'Kamb contours (σ level)'),
+    ('linear_kamb', 'Kamb, linear smoothing', 'Kamb contours (σ level)'),
+    ('kamb', 'Kamb, no smoothing', 'Kamb contours (σ level)'),
+    ('schmidt', 'Schmidt (1% area)', 'Schmidt density (× uniform, 1% counting circle)'),
+)
+CONTOUR_SMOOTHED = ('exponential_kamb', 'linear_kamb')
+
+
+def _contour_options(cfg):
+    """(method, sigma, filled) of the density contours from the settings."""
+    method = cfg.get('contourMethod') or 'exponential_kamb'
+    if method not in [m[0] for m in CONTOUR_METHODS]:
+        method = 'exponential_kamb'
+    try:
+        sigma = float(cfg.get('contourSigma') or 1.5)
+    except (TypeError, ValueError):
+        sigma = 1.5
+    return method, sigma, _cfg_bool(cfg.get('contourFilled'))
+
+# Use Arial for all Matplotlib-rendered plot text when available, falling back
+# to DejaVu Sans (via the sans-serif family, so no "font not found" warnings
+# when Arial is missing). Same settings as Crustal Flow Mode and Geochemistry
+# Plotting Tools.
 plt.rcParams.update({
-    'font.family': 'Arial',
+    'font.family': 'sans-serif',
     'font.sans-serif': ['Arial', 'DejaVu Sans'],
+    'axes.unicode_minus': False,
 })
 
 class _BoundedLassoSelector:
@@ -274,12 +312,16 @@ class StereonetSettingsDialog(QWidget):
     _QSETTINGS_APP = 'Stereoplot'
     _DEFAULTS = {
         'showGtCircles': False, 'showContours': True,
+        'contourColourRamp': 'coolwarm', 'contourRampReverse': False,
+        'contourMethod': 'exponential_kamb', 'contourSigma': 1.5, 'contourFilled': False,
         'showKinematics': False, 'linPlanes': True, 'roseDiagram': False,
         'fitGirdle': False, 'dataType': 'Planes Only',
         'kinematicsField': None,
         'kinematicsAnchor': 'Plane pole',
         'classificationEnabled': False,
         'classificationField': None,
+        'colourByField': '', 'colourByRamp': 'viridis',
+        'colourByReverse': False, 'colourByLog': False,
         'filterEnabled': False,
         'filterExpression': '',
         'classificationLayerSignature': '',
@@ -290,6 +332,9 @@ class StereonetSettingsDialog(QWidget):
         'manualTrendField': None,
         'manualPlungeField': None,
     }
+    # Kept when the saved settings belong to another layer (see contourPlot).
+    _RAMP_PREFERENCES = ('contourColourRamp', 'contourRampReverse', 'contourMethod',
+                         'contourSigma', 'contourFilled', 'colourByRamp', 'colourByReverse', 'colourByLog')
 
     def __init__(self, parent=None, config_path=None, detected_data_type=None,
                  selected_layers=None, kinematics_candidate_fields=None,
@@ -392,6 +437,59 @@ class StereonetSettingsDialog(QWidget):
         kin_anchor_row.addWidget(self.kinematics_anchor_cb)
         kin_anchor_row.addStretch()
         plot_options_layout.addLayout(kin_anchor_row)
+
+        # Colour ramp of the Kamb contours and of their colour bar:
+        # Matplotlib, Scientific Colour Maps 8 (Crameri), FreezeWarm, ...
+        ramp_row = QHBoxLayout()
+        ramp_row.addWidget(QLabel('Contour colour ramp:'))
+        self.contour_ramp_cb = QComboBox()
+        populate_ramp_combo(self.contour_ramp_cb, cfg.get('contourColourRamp'), 'coolwarm')
+        self.contour_reverse_cb = QCheckBox('Reverse')
+        self.contour_reverse_cb.setChecked(_cfg_bool(cfg.get('contourRampReverse')))
+        ramp_row.addWidget(self.contour_ramp_cb, 1)
+        ramp_row.addWidget(self.contour_reverse_cb)
+        plot_options_layout.addLayout(ramp_row)
+
+        method, sigma, filled = _contour_options(cfg)
+        method_row = QHBoxLayout()
+        method_row.addWidget(QLabel('Contouring method:'))
+        self.contour_method_cb = QComboBox()
+        for value, label, _bar_label in CONTOUR_METHODS:
+            self.contour_method_cb.addItem(label, value)
+        self.contour_method_cb.setCurrentIndex(self.contour_method_cb.findData(method))
+        self.contour_method_cb.setToolTip(
+            'Kamb: counting area adapted to the number of measurements, contours in standard '
+            'deviations (σ) above a uniform distribution.\nSchmidt: 1% counting circle, contours '
+            'in multiples of a uniform density.')
+        method_row.addWidget(self.contour_method_cb, 1)
+        self.contour_sigma_label = QLabel('σ:')
+        method_row.addWidget(self.contour_sigma_label)
+        self.contour_sigma_spin = QDoubleSpinBox()
+        self.contour_sigma_spin.setRange(0.5, 6.0)
+        self.contour_sigma_spin.setSingleStep(0.5)
+        self.contour_sigma_spin.setValue(sigma)
+        self.contour_sigma_spin.setToolTip(
+            'Size of the Kamb counting area, in standard deviations of a uniform distribution: '
+            'larger values give smoother contours')
+        method_row.addWidget(self.contour_sigma_spin)
+        self.contour_filled_cb = QCheckBox('Filled')
+        self.contour_filled_cb.setChecked(filled)
+        self.contour_filled_cb.setToolTip('Fill the contour intervals with the colour ramp')
+        method_row.addWidget(self.contour_filled_cb)
+        plot_options_layout.addLayout(method_row)
+
+        def _update_contour_widgets():
+            on = self.contours_cb.isChecked()
+            kamb = self.contour_method_cb.currentData() != 'schmidt'
+            for widget in (self.contour_ramp_cb, self.contour_reverse_cb, self.contour_method_cb,
+                           self.contour_filled_cb):
+                widget.setEnabled(on)
+            for widget in (self.contour_sigma_label, self.contour_sigma_spin):
+                widget.setEnabled(on and kamb)
+
+        self.contours_cb.toggled.connect(lambda _on: _update_contour_widgets())
+        self.contour_method_cb.currentIndexChanged.connect(lambda _i: _update_contour_widgets())
+        _update_contour_widgets()
 
         manual_group = QGroupBox('Orientation Measurement Field Assignment')
         manual_layout = QVBoxLayout()
@@ -520,6 +618,43 @@ class StereonetSettingsDialog(QWidget):
         class_field_row.addWidget(self.classification_field_cb)
         class_field_row.addStretch()
         class_layout.addLayout(class_field_row)
+
+        # Optional: colour the symbols (and great circles) by a numeric field
+        # with a continuous colour ramp, whether classified or not. The
+        # categories then keep their symbol shapes, sizes and visibility.
+        colour_by_row = QHBoxLayout()
+        colour_by_row.addWidget(QLabel('Colour by value:'))
+        self.colour_by_cb = QComboBox()
+        self.colour_by_cb.addItem('(none - category colours)', '')
+        for field_name, label in self._available_numeric_attribute_field_items():
+            self.colour_by_cb.addItem(label, field_name)
+        saved_index = self._combo_index_by_data(self.colour_by_cb, cfg.get('colourByField') or '')
+        self.colour_by_cb.setCurrentIndex(max(0, saved_index))
+        self.colour_by_cb.setToolTip(
+            'Colour the poles, lineations and great circles by this numeric field '
+            'with a continuous colour ramp. Features without a value are grey.')
+        colour_by_row.addWidget(self.colour_by_cb, 1)
+        class_layout.addLayout(colour_by_row)
+        colour_ramp_row = QHBoxLayout()
+        colour_ramp_row.addWidget(QLabel('Colour ramp:'))
+        self.colour_by_ramp_cb = QComboBox()
+        populate_ramp_combo(self.colour_by_ramp_cb, cfg.get('colourByRamp'), 'viridis')
+        self.colour_by_reverse_cb = QCheckBox('Reverse')
+        self.colour_by_reverse_cb.setChecked(_cfg_bool(cfg.get('colourByReverse')))
+        self.colour_by_log_cb = QCheckBox('Log scale')
+        self.colour_by_log_cb.setToolTip('Logarithmic colour scale (values <= 0 are grey).')
+        self.colour_by_log_cb.setChecked(_cfg_bool(cfg.get('colourByLog')))
+        colour_ramp_row.addWidget(self.colour_by_ramp_cb, 1)
+        colour_ramp_row.addWidget(self.colour_by_reverse_cb)
+        colour_ramp_row.addWidget(self.colour_by_log_cb)
+        class_layout.addLayout(colour_ramp_row)
+
+        def _sync_colour_by_widgets():
+            active = bool(self._combo_current_data(self.colour_by_cb))
+            for widget in (self.colour_by_ramp_cb, self.colour_by_reverse_cb, self.colour_by_log_cb):
+                widget.setEnabled(active)
+        self.colour_by_cb.currentIndexChanged.connect(lambda _index: _sync_colour_by_widgets())
+        _sync_colour_by_widgets()
         class_group.setLayout(class_layout)
 
         filter_group = QGroupBox('Data Filter')
@@ -1157,6 +1292,11 @@ class StereonetSettingsDialog(QWidget):
         cfg = {
             'showGtCircles':  False if rose_mode else self.gtCircles_cb.isChecked(),
             'showContours':   False if rose_mode else self.contours_cb.isChecked(),
+            'contourColourRamp': self.contour_ramp_cb.currentText(),
+            'contourRampReverse': self.contour_reverse_cb.isChecked(),
+            'contourMethod': self.contour_method_cb.currentData(),
+            'contourSigma': self.contour_sigma_spin.value(),
+            'contourFilled': self.contour_filled_cb.isChecked(),
             'showKinematics': False if rose_mode else self.kinematics_cb.isChecked(),
             'linPlanes':      False if rose_mode else self.linPlanes_cb.isChecked(),
             'roseDiagram':    rose_mode,
@@ -1166,6 +1306,10 @@ class StereonetSettingsDialog(QWidget):
             'kinematicsAnchor': self.kinematics_anchor_cb.currentText(),
             'classificationEnabled': self.classification_cb.isChecked(),
             'classificationField': self._combo_current_data(self.classification_field_cb).strip() or None,
+            'colourByField': self._combo_current_data(self.colour_by_cb),
+            'colourByRamp': self.colour_by_ramp_cb.currentText(),
+            'colourByReverse': self.colour_by_reverse_cb.isChecked(),
+            'colourByLog': self.colour_by_log_cb.isChecked(),
             'filterEnabled': self.filter_cb.isChecked(),
             'filterExpression': self.filter_expr_le.text().strip(),
             'classificationLayerSignature': self._selected_layer_signature(),
@@ -1208,6 +1352,34 @@ def _attr(v):
     return v
 
 
+def _number(v):
+    """A QGIS feature attribute as a float, or None if null or not numeric."""
+    try:
+        return float(_attr(v))
+    except (TypeError, ValueError):
+        return None
+
+
+# "Colour by value": points are drawn as scatter collections carrying their
+# per-point colours in `_value_colours`, great circles as Line2D carrying
+# `_value_colour`; restyling a category changes everything but those colours.
+VALUE_EDGE_COLOUR = '#404040'
+VALUE_LEGEND_COLOUR = '#808080'  # category legend swatches: shape only
+
+
+def _restyle_value_scatter(artist, style):
+    """Apply a category style to a colour-by-value scatter collection."""
+    colours = artist._value_colours
+    hollow = style.get('fill') == 'hollow'
+    marker = MarkerStyle(style.get('marker', 'o'))
+    artist.set_paths([marker.get_path().transformed(marker.get_transform())])
+    artist.set_sizes([float(style.get('markersize', 5)) ** 2])
+    artist.set_facecolors('white' if hollow else colours)
+    artist.set_edgecolors(colours if hollow else VALUE_EDGE_COLOUR)
+    artist.set_linewidths(1.0 if hollow else 0.3)
+    artist.set_alpha(float(style.get('alpha', 1.0)))
+
+
 # =============================================================================
 # CATEGORY ORIENTATION STATISTICS OVERLAYS
 # =============================================================================
@@ -1227,31 +1399,24 @@ def _attr(v):
 #                    differ meaningfully from the mean for multi-modal or
 #                    non-Fisherian scatter.
 
-def _orientation_position(kind, mode, values1, values2):
-    """Return (v1, v2): strike/dip (kind='planes') or plunge/bearing
-    (kind='lines') of the requested representative orientation ('mean' or
-    'contour_max') for one category's measurements."""
-    measurement = 'poles' if kind == 'planes' else 'lines'
-    if mode == 'contour_max':
-        lon_grid, lat_grid, z = density_grid(
-            values1, values2, measurement=measurement,
-            method='exponential_kamb', sigma=1.5, gridsize=50)
-        peak = np.unravel_index(np.argmax(z), z.shape)
-        lon, lat = float(lon_grid[peak]), float(lat_grid[peak])
-        if kind == 'planes':
-            strike_arr, dip_arr = stereonet_math.geographic2pole(lon, lat)
-            return float(strike_arr[0]), float(dip_arr[0])
-        plunge_arr, bearing_arr = stereonet_math.geographic2plunge_bearing(lon, lat)
-        return float(plunge_arr[0]), float(bearing_arr[0])
-
-    mean_vector, _r_value = find_mean_vector(values1, values2, measurement=measurement)
+def _contour_maximum(kind, values1, values2, contour=('exponential_kamb', 1.5)):
+    """Strike/dip (kind='planes') or plunge/bearing (kind='lines') of the
+    density maximum, with the plot's contouring (method, sigma)."""
+    method, sigma = contour[:2]
+    lon_grid, lat_grid, z = density_grid(
+        values1, values2, measurement='poles' if kind == 'planes' else 'lines',
+        method=method, sigma=sigma, gridsize=50)
+    peak = np.unravel_index(np.argmax(z), z.shape)
+    lon, lat = float(lon_grid[peak]), float(lat_grid[peak])
     if kind == 'planes':
-        strike_arr, dip_arr = plunge_bearing2pole(*mean_vector)
+        strike_arr, dip_arr = stereonet_math.geographic2pole(lon, lat)
         return float(strike_arr[0]), float(dip_arr[0])
-    return float(mean_vector[0]), float(mean_vector[1])
+    plunge_arr, bearing_arr = stereonet_math.geographic2plunge_bearing(lon, lat)
+    return float(plunge_arr[0]), float(bearing_arr[0])
 
 
-def _build_orientation_stat_artists(ax, kind, values1, values2, style):
+def _build_orientation_stat_artists(ax, kind, values1, values2, style,
+                                    contour=('exponential_kamb', 1.5)):
     """Build hidden representative-orientation markers, text labels and (for
     'planes' only) great circles for one category's poles ('planes') or
     lines ('lines') - one set for each of the 'mean' and 'contour_max'
@@ -1284,7 +1449,7 @@ def _build_orientation_stat_artists(ax, kind, values1, values2, style):
     markersize = max(6.0, float(style.get('markersize', 5)) * 1.6)
     linewidth = max(1.2, float(style.get('linewidth', 1.0)) * 1.3)
 
-    def _make_artist(v1, v2):
+    def _make_artist(v1, v2, extra=''):
         if kind == 'planes':
             marker_artist = ax.pole(
                 [v1], [v2], linestyle='none', marker=style.get('marker', 'o'),
@@ -1304,23 +1469,29 @@ def _build_orientation_stat_artists(ax, kind, values1, values2, style):
             text = f"{v1:02.0f}→{v2:03.0f}"
             lon, lat = stereonet_math.line(v1, v2)
         label_artist = ax.annotate(
-            text, xy=(float(np.atleast_1d(lon)[0]), float(np.atleast_1d(lat)[0])),
+            text + extra, xy=(float(np.atleast_1d(lon)[0]), float(np.atleast_1d(lat)[0])),
             xytext=(8, 8), textcoords='offset points', color=colour,
             fontsize=8, fontfamily='Arial', ha='left', va='bottom',
             bbox=dict(boxstyle='round,pad=0.15', facecolor='white', edgecolor='none', alpha=0.85),
             zorder=17, visible=False)
         return marker_artist, label_artist, circle_artist
 
-    stats_by_mode = {}
-    label_by_mode = {}
-    circle_by_mode = {}
-    for mode in ('mean', 'contour_max'):
-        v1, v2 = _orientation_position(kind, mode, values1, values2)
-        marker_artist, label_artist, circle_artist = _make_artist(v1, v2)
-        stats_by_mode[mode] = marker_artist
-        label_by_mode[mode] = label_artist
-        circle_by_mode[mode] = circle_artist
-
+    # Mean: axial Fisher mean, with kappa and the alpha95 confidence cone
+    # (hidden, tagged _fisher_cone, shown with the "α95 cone" option).
+    mean, _r_bar, kappa, alpha95 = sa.fisher(sa.to_vectors(kind, values1, values2))
+    extra = f"\nκ = {kappa:.0f}, α95 = {alpha95:.1f}°" if kappa and alpha95 else ''
+    mean_position = sa.as_plane(mean) if kind == 'planes' else sa.as_line(mean)
+    stats_by_mode, label_by_mode, circle_by_mode = {}, {}, {}
+    for mode, (v1, v2) in (('mean', mean_position),
+                           ('contour_max', _contour_maximum(kind, values1, values2, contour))):
+        stats_by_mode[mode], label_by_mode[mode], circle_by_mode[mode] = _make_artist(
+            v1, v2, extra if mode == 'mean' else '')
+    if alpha95:
+        plunge, trend = sa.as_line(mean)
+        cone = ax.cone(plunge, trend, alpha95, facecolor='none', edgecolor=colour, linewidth=1.2,
+                       bidirectional=False, zorder=16, visible=False)
+        cone._fisher_cone = True
+        stats_by_mode['mean'] = list(stats_by_mode['mean']) + [cone]
     return stats_by_mode, label_by_mode, circle_by_mode
 
 
@@ -1337,6 +1508,9 @@ def _restyle_mean_artist(stats_by_mode, style):
         if not artist:
             continue
         for item in artist:
+            if getattr(item, '_fisher_cone', False):
+                item.set_edgecolor(colour)
+                continue
             if hasattr(item, 'set_marker'):
                 item.set_marker(style.get('marker', 'o'))
             if hasattr(item, 'set_markerfacecolor'):
@@ -1385,10 +1559,12 @@ class Stereonet:
         self.iface.addToolBarIcon(self.settingsAction)
 
     def unload(self):
-        self.iface.removeToolBarIcon(self.contourAction)
-        del self.contourAction
-        self.iface.removeToolBarIcon(self.settingsAction)
-        del self.settingsAction
+        # deleteLater: the actions are children of the main window, which would
+        # otherwise keep them (stale duplicates after a plugin reload).
+        for action in (self.contourAction, self.settingsAction):
+            self.iface.removeToolBarIcon(action)
+            action.deleteLater()
+        del self.contourAction, self.settingsAction
 
         dock = getattr(self, '_settings_dock', None)
         if dock is not None:
@@ -1950,9 +2126,10 @@ class Stereonet:
             return None
         return str(value)
 
-    @staticmethod
-    def _default_category_style(index):
-        """Return a simple default style for category index."""
+    def _default_category_style(self, index):
+        """Return a simple default style for category index; the symbol size
+        follows the size of the dataset being plotted (smaller for large
+        datasets, see contourPlot)."""
         palette = ['tab:blue', 'tab:orange', 'tab:green', 'tab:red', 'tab:purple',
                    'tab:brown', 'tab:pink', 'tab:gray', 'tab:olive', 'tab:cyan']
         markers = ['o', 's', '^', 'D', 'v', 'P', 'X', '*', '<', '>']
@@ -1962,7 +2139,7 @@ class Stereonet:
             'linecolor': base_colour,
             'arrowcolor': base_colour,
             'marker': markers[index % len(markers)],
-            'markersize': 5,
+            'markersize': getattr(self, '_default_marker_size', 5.0),
             'linewidth': 1.0,
             'alpha': 1.0,
             'fill': 'full',
@@ -2202,6 +2379,237 @@ class Stereonet:
         else:
             panel.layout().addWidget(filter_section)
 
+    # ------------------------------------------------------------------
+    # Selection history (recall earlier selections made on the stereonet)
+    # ------------------------------------------------------------------
+    # An entry is {'name': str, 'notes': str, 'fids': {layer id: [fid]},
+    # 'saved': bool}. Every selection made on a stereonet adds one for the
+    # session (per set of plotted layers); saved ones (named by the user) are
+    # also kept on each layer as a custom property, so in the QGIS project.
+
+    SAVED_SELECTIONS_PROPERTY = 'stereoplot/saved_selections'
+    MAX_UNSAVED_SELECTIONS = 30
+
+    @classmethod
+    def _saved_selection_items(cls, layer):
+        try:
+            items = json.loads(layer.customProperty(cls.SAVED_SELECTIONS_PROPERTY) or '[]')
+        except (TypeError, ValueError):
+            return []
+        return [item for item in items if isinstance(item, dict)] if isinstance(items, list) else []
+
+    def _selection_entries(self, layers):
+        """Saved selections of `layers` (merged by name), then this session's."""
+        entries, by_name = [], {}
+        for layer in layers:
+            for item in self._saved_selection_items(layer):
+                name = str(item.get('name', ''))
+                entry = by_name.get(name)
+                if entry is None:
+                    entry = by_name[name] = {'name': name, 'notes': str(item.get('notes', '')),
+                                             'fids': {}, 'saved': True}
+                    entries.append(entry)
+                entry['fids'][layer.id()] = [int(fid) for fid in item.get('fids', [])]
+        return entries + self._unsaved_selections(layers)
+
+    def _unsaved_selections(self, layers):
+        history = self.__dict__.setdefault('_selection_history', {})
+        return history.setdefault('|'.join(sorted(layer.id() for layer in layers)), [])
+
+    def _store_saved_selection(self, layers, entry, remove=False):
+        """Write (or remove) a saved selection on each layer it covers."""
+        for layer in layers:
+            items = [item for item in self._saved_selection_items(layer)
+                     if str(item.get('name', '')) != entry['name']]
+            fids = entry['fids'].get(layer.id())
+            if fids and not remove:
+                items.append({'name': entry['name'], 'notes': entry['notes'], 'fids': fids})
+            layer.setCustomProperty(self.SAVED_SELECTIONS_PROPERTY, json.dumps(items))
+        QgsProject.instance().setDirty(True)
+
+    def _add_selection_section(self, fig, layers, restore_callback):
+        """Add the "Selections" section to the plot's category panel: recall
+        the selections made on the stereonet (session history, ◀ / ▶), save
+        the current one with a name and notes (kept with the layers in the
+        project), or delete one. `restore_callback(fids_by_layer_id)` selects
+        an entry again. Returns record(fids_by_layer_id), to be called for
+        every new selection made on the plot (None without a Qt panel)."""
+        controls = getattr(self, '_category_controls', None)
+        panel = controls.get('panel') if controls else None
+        if panel is None or panel.layout() is None or not layers:
+            return None
+        shown = {'entries': []}
+
+        group = QWidget(panel)
+        layout = QVBoxLayout(group)
+        caption = QLabel(
+            "Selections made on this stereonet (lasso, click or shift-click). Pick one to "
+            "select those features again; saved selections are kept with the layer in "
+            "the QGIS project.", group)
+        caption.setWordWrap(True)
+        layout.addWidget(caption)
+        combo = QComboBox(group)
+        combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        combo.setMinimumContentsLength(12)
+        combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        previous_btn = QToolButton(group)
+        previous_btn.setText('◀')
+        previous_btn.setToolTip('Go back to the previous selection')
+        next_btn = QToolButton(group)
+        next_btn.setText('▶')
+        next_btn.setToolTip('Go forward to the next selection')
+        row = QHBoxLayout()
+        row.addWidget(combo, 1)
+        row.addWidget(previous_btn)
+        row.addWidget(next_btn)
+        layout.addLayout(row)
+        save_btn = QPushButton('Save…', group)
+        save_btn.setToolTip('Give the current selection a name and notes, kept with the layer '
+                            'in the QGIS project.')
+        delete_btn = QPushButton('Delete', group)
+        delete_btn.setToolTip('Remove the selection shown in the list (the features stay selected)')
+        button_row = QHBoxLayout()
+        button_row.addWidget(save_btn)
+        button_row.addWidget(delete_btn)
+        layout.addLayout(button_row)
+
+        def _count(entry):
+            return sum(len(fids) for fids in entry['fids'].values())
+
+        def _same(entry, fids_by_layer):
+            return ({k: set(v) for k, v in entry['fids'].items() if v} ==
+                    {k: set(v) for k, v in fids_by_layer.items() if v})
+
+        def _refresh(current=None):
+            entries = shown['entries'] = self._selection_entries(layers)
+            combo.blockSignals(True)
+            combo.clear()
+            index = -1
+            for i, entry in enumerate(entries):
+                combo.addItem(f"★ {entry['name']} ({_count(entry)})" if entry['saved'] else entry['name'])
+                if entry['notes']:
+                    combo.setItemData(i, entry['notes'], Qt.ItemDataRole.ToolTipRole)
+                if current is not None and _same(entry, current):
+                    index = i
+            combo.setCurrentIndex(index)
+            combo.blockSignals(False)
+
+        def _record(fids_by_layer):
+            """Add a new plot selection to the session history (unless listed)."""
+            if not any(fids_by_layer.values()):
+                return
+            if not any(_same(entry, fids_by_layer) for entry in self._selection_entries(layers)):
+                unsaved = self._unsaved_selections(layers)
+                n = sum(len(fids) for fids in fids_by_layer.values())
+                unsaved.append({'name': f"{n} features, {datetime.now().strftime('%H:%M:%S')}",
+                                'notes': '', 'fids': dict(fids_by_layer), 'saved': False})
+                del unsaved[:-self.MAX_UNSAVED_SELECTIONS]
+            _refresh(fids_by_layer)
+
+        def _restore(index):
+            entries = shown['entries']
+            if 0 <= index < len(entries):
+                restore_callback(entries[index]['fids'])
+                _refresh(entries[index]['fids'])
+
+        def _step(step):
+            count = combo.count()
+            if count:
+                index = combo.currentIndex()
+                target = (count - 1 if step < 0 else 0) if index < 0 else index + step
+                _restore(max(0, min(count - 1, target)))
+
+        def _current_fids():
+            return {layer.id(): list(layer.selectedFeatureIds()) for layer in layers
+                    if layer.selectedFeatureCount()}
+
+        def _save():
+            fids_by_layer = _current_fids()
+            if not fids_by_layer:
+                QMessageBox.warning(panel, 'Warning',
+                                    'No features are selected. Select points on the plot first.')
+                return
+            listed = next((e for e in self._selection_entries(layers) if _same(e, fids_by_layer)), None)
+            dialog = QDialog(panel)
+            dialog.setWindowTitle('Save selection')
+            dialog_layout = QVBoxLayout(dialog)
+            form = QFormLayout()
+            name_edit = QLineEdit(listed['name'] if listed and listed['saved'] else '', dialog)
+            notes_edit = QPlainTextEdit(listed['notes'] if listed else '', dialog)
+            form.addRow('Name:', name_edit)
+            form.addRow('Notes:', notes_edit)
+            dialog_layout.addLayout(form)
+            buttons = QDialogButtonBox(
+                QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel, dialog)
+            buttons.accepted.connect(dialog.accept)
+            buttons.rejected.connect(dialog.reject)
+            dialog_layout.addWidget(buttons)
+            if dialog.exec() != QDialog.DialogCode.Accepted or not name_edit.text().strip():
+                return
+            entry = {'name': name_edit.text().strip(), 'notes': notes_edit.toPlainText().strip(),
+                     'fids': fids_by_layer, 'saved': True}
+            if listed is not None and not listed['saved']:
+                self._unsaved_selections(layers).remove(listed)
+            elif listed is not None and listed['name'] != entry['name']:
+                self._store_saved_selection(layers, listed, remove=True)  # renamed
+            self._store_saved_selection(layers, entry)
+            _refresh(fids_by_layer)
+
+        def _delete():
+            index = combo.currentIndex()
+            entries = shown['entries']
+            if not 0 <= index < len(entries):
+                return
+            entry = entries[index]
+            if entry['saved']:
+                self._store_saved_selection(layers, entry, remove=True)
+            else:
+                self._unsaved_selections(layers).remove(entry)
+            _refresh()
+
+        combo.activated.connect(_restore)
+        previous_btn.clicked.connect(lambda _checked=False: _step(-1))
+        next_btn.clicked.connect(lambda _checked=False: _step(1))
+        save_btn.clicked.connect(lambda _checked=False: _save())
+        delete_btn.clicked.connect(lambda _checked=False: _delete())
+        _refresh(_current_fids())
+
+        section = _CollapsibleSection('Selections', group, True)
+        add_panel_section = controls.get('add_panel_section')
+        if add_panel_section is not None:
+            add_panel_section(section)
+        else:
+            panel.layout().addWidget(section)
+        return _record
+
+    def _add_analysis_section(self, fig, ax, sources, qa_records, category_styles,
+                              visible_categories, visibility_hooks, contour):
+        """Add the "Analysis" section (analysis_tools.AnalysisTools) to the
+        plot's category panel. `visibility_hooks` receives its callback for
+        categories shown/hidden."""
+        controls = getattr(self, '_category_controls', None)
+        panel = controls.get('panel') if controls else None
+        if panel is None or panel.layout() is None or not (sources or qa_records):
+            return None
+        layers = list({layer.id(): layer for src in sources.values() for layer, _fid in src['ids']}.values())
+
+        def _saved_selections():
+            return [(entry['name'], {(layer_id, fid) for layer_id, fids in entry['fids'].items()
+                                     for fid in fids})
+                    for entry in self._selection_entries(layers) if entry.get('saved')]
+
+        tools = AnalysisTools(
+            panel, self.iface, fig, ax, sources, qa_records, category_styles, visible_categories,
+            lambda kind, v1, v2: _contour_maximum(kind, v1, v2, contour), _saved_selections)
+        visibility_hooks.append(tools.on_visibility_changed)
+        section = _CollapsibleSection('Analysis', tools, True)
+        add_panel_section = controls.get('add_panel_section')
+        if add_panel_section is not None:
+            add_panel_section(section)
+        else:
+            panel.layout().addWidget(section)
+        return tools
+
     def _open_category_panel(self, fig, artist_registry, category_counts=None,
                              category_styles=None, contour_update_callback=None,
                              girdle_update_callback=None,
@@ -2296,9 +2704,13 @@ class Stereonet:
                     _apply_style_to_matplotlib_artist(item, role, style)
                 return
 
+            if hasattr(artist, '_value_colours'):
+                _restyle_value_scatter(artist, style)
+                return
             alpha = float(style.get('alpha', 1.0))
-            marker_colour = style.get('color', '#000000')
-            line_colour = style.get('linecolor', marker_colour)
+            # Colour-by-value artists keep their own colour (see _value_colour).
+            marker_colour = getattr(artist, '_value_colour', None) or style.get('color', '#000000')
+            line_colour = getattr(artist, '_value_colour', None) or style.get('linecolor', marker_colour)
             arrow_colour = style.get('arrowcolor', marker_colour)
             line_width = float(style.get('linewidth', 1.0))
 
@@ -2632,6 +3044,15 @@ class Stereonet:
                     "label on the plot, instead of only showing the marker.")
                 stats_layout.addWidget(label_checkbox)
 
+                cone_checkbox = QCheckBox('Show Fisher α95 confidence cone', stats_group)
+                cone_checkbox.setEnabled(False)
+                cone_checkbox.setToolTip(
+                    "Circle of 95% confidence around each category's mean vector "
+                    "(Fisher statistics; the label also gives κ, the concentration).\n"
+                    "Available once 'Show mean or Kamb maximum orientation' is ticked "
+                    "with Statistic = 'Mean vector'.")
+                stats_layout.addWidget(cone_checkbox)
+
                 font_row = QHBoxLayout()
                 font_label = QLabel('Label font:', stats_group)
                 font_combo = QFontComboBox(stats_group)
@@ -2663,6 +3084,8 @@ class Stereonet:
                     mode = stat_mode_combo.currentData()
                     source = source_combo.currentData() if source_combo is not None else default_source
                     label_checkbox.setEnabled(enabled)
+                    cone_checkbox.setEnabled(enabled and mode == 'mean')
+                    show_cone = cone_checkbox.isChecked()
                     opacity_spin.setEnabled(enabled)
                     stat_mode_combo.setEnabled(enabled)
                     if source_combo is not None:
@@ -2679,8 +3102,11 @@ class Stereonet:
                         # a previous toggle left it in.
                         for src, marker_by_mode in (stats_registry.get(category) or {}).items():
                             for m, marker_artist in (marker_by_mode or {}).items():
-                                self._set_artist_visible(
-                                    marker_artist, enabled and cat_visible and src == source and m == mode)
+                                shown = enabled and cat_visible and src == source and m == mode
+                                self._set_artist_visible(marker_artist, shown)
+                                for item in marker_artist or ():
+                                    if getattr(item, '_fisher_cone', False):
+                                        item.set_visible(shown and show_cone)
                         for src, circle_by_mode in (circle_registry.get(category) or {}).items():
                             for m, circle_artist in (circle_by_mode or {}).items():
                                 self._set_artist_visible(
@@ -2705,6 +3131,7 @@ class Stereonet:
                 if source_combo is not None:
                     source_combo.currentIndexChanged.connect(lambda _idx: _apply_stats_display())
                 label_checkbox.stateChanged.connect(lambda _state: _apply_stats_display())
+                cone_checkbox.stateChanged.connect(lambda _state: _apply_stats_display())
                 opacity_spin.valueChanged.connect(lambda _val: _apply_stats_display())
                 font_combo.currentFontChanged.connect(lambda _font: _apply_stats_display())
                 size_spin.valueChanged.connect(lambda _val: _apply_stats_display())
@@ -3506,14 +3933,19 @@ class Stereonet:
         plane_feature_ids = list()
         plane_labels = list()
         plane_categories = list()
+        plane_values = list()
         linear_plunges = list()
         linear_bearings = list()
         linear_feature_ids = list()
         linear_labels = list()
         linear_categories = list()
+        linear_values = list()
         strikesref = list()
         dipsref = list()
         ref_categories = list()
+        ref_values = list()
+        ref_feature_ids = list()
+        qa_records = list()  # per feature, for Analysis > Check data quality
         plunges = list()
         kinematics = list()
         rakes_strikes = list()
@@ -3566,9 +3998,23 @@ class Stereonet:
         saved_plot_layer_signature = str(
             stereoConfig.get('plotLayerSignature') or
             stereoConfig.get('classificationLayerSignature', '') or '')
-        if (stereoConfig.get('roseDiagram', False) and current_plot_layer_signature and
+        if (persisted_config is not None and current_plot_layer_signature and
+                saved_plot_layer_signature and
                 current_plot_layer_signature != saved_plot_layer_signature):
-            stereoConfig['roseDiagram'] = False
+            # The settings were saved for another layer: plot this one with the
+            # standard presets for its data type (detected below), keeping only
+            # the colour-ramp preferences.
+            stereoConfig = dict(StereonetSettingsDialog._DEFAULTS, **{
+                key: persisted_config[key] for key in StereonetSettingsDialog._RAMP_PREFERENCES
+                if key in persisted_config})
+            persisted_config = None
+
+        # Nothing selected in the plotted layer(s): plot all their features.
+        vector_layers = [layer for layer in layers if layer.type() == QgsMapLayer.LayerType.VectorLayer]
+        plot_all_features = not any(layer.selectedFeatureCount() for layer in vector_layers)
+
+        def _plot_features(layer):
+            return list(layer.getFeatures()) if plot_all_features else layer.selectedFeatures()
 
         selected_kinematics_field = stereoConfig.get('kinematicsField')
         if stereoConfig.get('showKinematics', False):
@@ -3644,6 +4090,8 @@ class Stereonet:
 
         classification_enabled = bool(stereoConfig.get('classificationEnabled', False))
         classification_field = stereoConfig.get('classificationField') if classification_enabled else None
+        # Optional continuous colouring of the symbols by a numeric field.
+        colour_by_field = stereoConfig.get('colourByField') or None
 
         if classification_enabled and classification_field:
             # Saved classification settings can become stale when changing
@@ -3656,7 +4104,7 @@ class Stereonet:
                     continue
                 if _layer.fields().lookupField(classification_field) == -1:
                     continue
-                for _feature in _layer.selectedFeatures():
+                for _feature in _plot_features(_layer):
                     _value = _attr(_feature[classification_field])
                     if _value is not None and str(_value).strip() != '':
                         has_class_value = True
@@ -3693,7 +4141,7 @@ class Stereonet:
         for layer in layers:
             if layer.type() == QgsMapLayer.LayerType.VectorLayer:
 
-                iter = layer.selectedFeatures()
+                iter = _plot_features(layer)
                 if filter_expression is not None:
                     iter = [feature for feature in iter
                             if self._feature_passes_filter(layer, feature, filter_expression)]
@@ -3725,7 +4173,17 @@ class Stereonet:
                     ddrExists and dipExists
                 )
 
-
+                # Fields range-checked by Analysis > Check data quality.
+                qa_kinds = {}
+                if ddrExists and dipExists:
+                    qa_kinds.update({ddname: 'azimuth', dname: 'inclination'})
+                elif strikeExists and dipExists:
+                    qa_kinds.update({sname: 'azimuth', dname: 'inclination'})
+                if azimuthExists and plungeExists:
+                    qa_kinds.update({aname: 'azimuth', pname: 'inclination'})
+                if drefExists and (srefExists or ddrefExists):
+                    qa_kinds.update({(srefname if srefExists else ddrefname): 'azimuth',
+                                     drefname: 'inclination'})
 
                 for feature in iter:
                     current_plane_strike = None
@@ -3740,6 +4198,9 @@ class Stereonet:
                         current_category = 'All'
                     if current_category is None:
                         continue
+                    current_value = (_number(feature[colour_by_field])
+                                     if colour_by_field and layer.fields().lookupField(colour_by_field) != -1
+                                     else None)
 
                     # Capture plane data (dip direction/dip or strike/dip)
                     if ddrExists and dipExists:
@@ -3752,6 +4213,7 @@ class Stereonet:
                             plane_feature_ids.append((layer, feature.id()))
                             plane_labels.append(f"{int(val_d)}/{int(val_dd):03d}")
                             plane_categories.append(current_category)
+                            plane_values.append(current_value)
                     elif strikeExists and dipExists:
                         val_s, val_d = _attr(feature[sname]), _attr(feature[dname])
                         if val_s is not None and val_d is not None:
@@ -3762,6 +4224,7 @@ class Stereonet:
                             plane_feature_ids.append((layer, feature.id()))
                             plane_labels.append(f"{int(val_d)}/{int(val_s):03d}")
                             plane_categories.append(current_category)
+                            plane_values.append(current_value)
 
                     # Capture linear data (azimuth/plunge) independently.
                     # Manual fallback: if Lineations Only is selected on a
@@ -3782,6 +4245,7 @@ class Stereonet:
                         linear_feature_ids.append((layer, feature.id()))
                         linear_labels.append(f"{int(float(val_p))}/{int(float(val_a)):03d}")
                         linear_categories.append(current_category)
+                        linear_values.append(current_value)
 
                     if drefExists:
                         vd = _attr(feature[drefname])
@@ -3790,17 +4254,30 @@ class Stereonet:
                             if vs is not None:
                                 current_ref_strike = float(vs)
                                 current_ref_dip = float(vd)
-                                strikesref.append(current_ref_strike)
-                                dipsref.append(current_ref_dip)
-                                ref_categories.append(current_category)
                         elif vd is not None and ddrefExists:
                             vdd = _attr(feature[ddrefname])
                             if vdd is not None:
                                 current_ref_strike = (float(vdd) - 90.0) % 360.0
                                 current_ref_dip = float(vd)
-                                strikesref.append(current_ref_strike)
-                                dipsref.append(current_ref_dip)
-                                ref_categories.append(current_category)
+                        if current_ref_strike is not None:
+                            strikesref.append(current_ref_strike)
+                            dipsref.append(current_ref_dip)
+                            ref_categories.append(current_category)
+                            ref_values.append(current_value)
+                            ref_feature_ids.append((layer, feature.id()))
+
+                    qa_raw = {name: _number(feature[name]) for name in qa_kinds}
+                    qa_raw = {name: value for name, value in qa_raw.items() if value is not None}
+                    if qa_raw:
+                        qa_plane = ((current_ref_strike, current_ref_dip) if current_ref_strike is not None
+                                    else (current_plane_strike, current_plane_dip)
+                                    if current_plane_strike is not None else None)
+                        qa_line = (None if use_plane_orientation_as_lineation or current_line_plunge is None
+                                   else (current_line_plunge, current_line_bearing))
+                        qa_records.append({
+                            'id': (layer, feature.id()), 'raw': qa_raw, 'raw_kinds': qa_kinds,
+                            'label': ', '.join(f"{name} {value:g}" for name, value in qa_raw.items()),
+                            'line': qa_line, 'plane': qa_plane})
 
                     if (plungeExists and drefExists and
                             kinematicsExists and azimuthExists):
@@ -3853,12 +4330,12 @@ class Stereonet:
             else:
                 continue
 
-        ref_clean = [(sref, dref, cat) for sref, dref, cat in zip(strikesref, dipsref, ref_categories)
-                     if sref is not None and dref is not None]
+        ref_clean = [row for row in zip(strikesref, dipsref, ref_categories, ref_values, ref_feature_ids)
+                     if row[0] is not None and row[1] is not None]
         if ref_clean:
-            strikesref, dipsref, ref_categories = map(list, zip(*ref_clean))
+            strikesref, dipsref, ref_categories, ref_values, ref_feature_ids = map(list, zip(*ref_clean))
         else:
-            strikesref, dipsref, ref_categories = [], [], []
+            strikesref, dipsref, ref_categories, ref_values, ref_feature_ids = [], [], [], [], []
 
         show_planes = effective_data_type == 'Planes Only'
         show_linears = effective_data_type in (
@@ -3918,15 +4395,20 @@ class Stereonet:
             if not category_values:
                 category_values.add('All')
             category_values = sorted(category_values, key=lambda value: str(value))
+            primary_categories = (linear_categories if show_linears and linear_categories
+                                  else plane_categories if show_planes and plane_categories
+                                  else ref_categories)
+            # Smaller default symbols for large datasets so the contours stay
+            # legible (as in Crustal Flow Mode); saved style templates still
+            # override the size.
+            n_points = len(primary_categories)
+            self._default_marker_size = 5.0 if n_points < 300 else 3.5 if n_points < 1500 else 2.8
             category_styles = {
                 category: self._default_category_style(i)
                 for i, category in enumerate(category_values)
             }
 
             category_counts = {category: 0 for category in category_values}
-            primary_categories = (linear_categories if show_linears and linear_categories
-                                  else plane_categories if show_planes and plane_categories
-                                  else ref_categories)
             for category in primary_categories:
                 if category in category_counts:
                     category_counts[category] += 1
@@ -3939,6 +4421,52 @@ class Stereonet:
             def _indices_for(categories, category):
                 return [i for i, cat in enumerate(categories) if cat == category]
 
+            contour_options = _contour_options(stereoConfig)  # (method, sigma, filled)
+
+            # Colour by value: one colour scale over every plotted source
+            # (poles/great circles, lineations, bearing planes).
+            value_rows_by_source = {}
+            colour_mappable = None
+            if colour_by_field:
+                pools = [(source, values) for source, values, shown in (
+                    ('planes', plane_values, has_planes and (show_planes or show_bearing_planes)),
+                    ('lines', linear_values, show_linears and has_linears),
+                    ('ref', ref_values, show_bearing_planes)) if shown]
+                all_colours, colour_mappable = value_colours(
+                    [value for _source, values in pools for value in values],
+                    stereoConfig.get('colourByRamp') or 'viridis',
+                    _cfg_bool(stereoConfig.get('colourByReverse')),
+                    _cfg_bool(stereoConfig.get('colourByLog')))
+                if colour_mappable is None:
+                    self.iface.messageBar().pushMessage(
+                        'Stereoplot',
+                        f"No usable numeric values in '{colour_by_field}' for the plotted data: "
+                        "category colours are used instead.",
+                        level=Qgis.MessageLevel.Warning, duration=8)
+                else:
+                    start = 0
+                    for source, values in pools:
+                        value_rows_by_source[source] = all_colours[start:start + len(values)]
+                        start += len(values)
+
+            def _value_rows(source, idx):
+                rows = value_rows_by_source.get(source)
+                return None if rows is None else rows[idx]
+
+            def _value_scatter(lon, lat, colours, style):
+                artist = ax.scatter(lon, lat, zorder=2)
+                artist._value_colours = colours
+                _restyle_value_scatter(artist, style)
+                return {'artist': artist, 'role': 'marker'}
+
+            def _colour_planes(plane_artists, colours):
+                """Give each great circle (one Line2D per plane) its value colour."""
+                if colours is not None:
+                    for line, colour in zip(plane_artists, colours):
+                        line._value_colour = tuple(colour)
+                        line.set_color(line._value_colour)
+                return plane_artists
+
             for category in category_values:
                 style = category_styles[category]
 
@@ -3947,11 +4475,15 @@ class Stereonet:
                     if idx:
                         p_strikes = [plane_strikes[i] for i in idx]
                         p_dips = [plane_dips[i] for i in idx]
+                        colours = _value_rows('planes', idx)
                         if stereoConfig.get('showGtCircles', False):
-                            plane_artist = ax.plane(
+                            plane_artist = _colour_planes(ax.plane(
                                 p_strikes, p_dips, color=style.get('linecolor', style['color']),
-                                linewidth=style['linewidth'], alpha=style['alpha'])
+                                linewidth=style['linewidth'], alpha=style['alpha']), colours)
                             artist_registry[category].append({'artist': plane_artist, 'role': 'line'})
+                        elif colours is not None:
+                            artist_registry[category].append(
+                                _value_scatter(*mplstereonet.pole(p_strikes, p_dips), colours, style))
                         else:
                             pole_artist = ax.pole(
                                 p_strikes, p_dips, linestyle='none',
@@ -3960,7 +4492,7 @@ class Stereonet:
                             artist_registry[category].append({'artist': pole_artist, 'role': 'marker'})
 
                         stats_by_mode, label_by_mode, circle_by_mode = _build_orientation_stat_artists(
-                            ax, 'planes', p_strikes, p_dips, style)
+                            ax, 'planes', p_strikes, p_dips, style, contour_options)
                         if stats_by_mode is not None:
                             stats_registry.setdefault(category, {})['planes'] = stats_by_mode
                             label_registry.setdefault(category, {})['planes'] = label_by_mode
@@ -3971,14 +4503,19 @@ class Stereonet:
                     if idx:
                         l_plunges = [linear_plunges[i] for i in idx]
                         l_bearings = [linear_bearings[i] for i in idx]
-                        line_artist = ax.line(
-                            l_plunges, l_bearings, linestyle='none',
-                            marker=style['marker'], color=style['color'],
-                            markersize=style['markersize'], alpha=style['alpha'])
-                        artist_registry[category].append({'artist': line_artist, 'role': 'marker'})
+                        colours = _value_rows('lines', idx)
+                        if colours is not None:
+                            artist_registry[category].append(
+                                _value_scatter(*mplstereonet.line(l_plunges, l_bearings), colours, style))
+                        else:
+                            line_artist = ax.line(
+                                l_plunges, l_bearings, linestyle='none',
+                                marker=style['marker'], color=style['color'],
+                                markersize=style['markersize'], alpha=style['alpha'])
+                            artist_registry[category].append({'artist': line_artist, 'role': 'marker'})
 
                         stats_by_mode, label_by_mode, circle_by_mode = _build_orientation_stat_artists(
-                            ax, 'lines', l_plunges, l_bearings, style)
+                            ax, 'lines', l_plunges, l_bearings, style, contour_options)
                         if stats_by_mode is not None:
                             stats_registry.setdefault(category, {})['lines'] = stats_by_mode
                             label_registry.setdefault(category, {})['lines'] = label_by_mode
@@ -3990,10 +4527,10 @@ class Stereonet:
                     if idx:
                         rp_strikes = [strikesref[i] for i in idx]
                         rp_dips = [dipsref[i] for i in idx]
-                        ref_artist = ax.plane(
+                        ref_artist = _colour_planes(ax.plane(
                             rp_strikes, rp_dips,
                             color=style.get('linecolor', style['color']), linewidth=style['linewidth'],
-                            alpha=style['alpha'])
+                            alpha=style['alpha']), _value_rows('ref', idx))
                         artist_registry[category].append({'artist': ref_artist, 'role': 'line'})
                     elif has_planes:
                         # Combined datasets such as Folds_PT may store the bearing
@@ -4002,10 +4539,10 @@ class Stereonet:
                         if idx:
                             rp_strikes = [plane_strikes[i] for i in idx]
                             rp_dips = [plane_dips[i] for i in idx]
-                            ref_artist = ax.plane(
+                            ref_artist = _colour_planes(ax.plane(
                                 rp_strikes, rp_dips,
                                 color=style.get('linecolor', style['color']), linewidth=style['linewidth'],
-                                alpha=style['alpha'])
+                                alpha=style['alpha']), _value_rows('planes', idx))
                             artist_registry[category].append({'artist': ref_artist, 'role': 'line'})
 
                     if rp_strikes:
@@ -4014,7 +4551,7 @@ class Stereonet:
                         # above - the interactive panel lets the user pick
                         # which one to display.
                         stats_by_mode, label_by_mode, circle_by_mode = _build_orientation_stat_artists(
-                            ax, 'planes', rp_strikes, rp_dips, style)
+                            ax, 'planes', rp_strikes, rp_dips, style, contour_options)
                         if stats_by_mode is not None:
                             stats_registry.setdefault(category, {})['planes'] = stats_by_mode
                             label_registry.setdefault(category, {})['planes'] = label_by_mode
@@ -4041,6 +4578,26 @@ class Stereonet:
                             stereoConfig.get('kinematicsAnchor', 'Plane pole'),
                             color=style.get('arrowcolor', style['color']))
                         artist_registry[category].extend({'artist': arrow, 'role': 'arrow'} for arrow in (arrow_artists or []))
+
+            def _field_alias(field_name):
+                """The field's alias in the first plotted layer that has it, else its name."""
+                for _layer in layers:
+                    if _layer.type() != QgsMapLayer.LayerType.VectorLayer:
+                        continue
+                    _idx = _layer.fields().lookupField(field_name)
+                    if _idx != -1:
+                        return _layer.attributeAlias(_idx) or field_name
+                return field_name
+
+            if colour_mappable is not None:
+                # Horizontal colour bar under the net: raise the net a little
+                # to make room for it (the Kamb colour bar stays on the left).
+                pos = ax.get_position()
+                ax.set_position([pos.x0, pos.y0 + 0.07, pos.width, pos.height - 0.07])
+                pos = ax.get_position()
+                cax = fig.add_axes([pos.x0 + pos.width * 0.2, 0.085, pos.width * 0.6, 0.02])
+                value_colour_bar(fig, colour_mappable, _field_alias(colour_by_field),
+                                 cax=cax, orientation='horizontal')
 
             contour_artists = []
             contour_colorbar = {'bar': None, 'cax': None, 'cid': None}
@@ -4081,8 +4638,8 @@ class Stereonet:
                         pass
                 contour_colorbar.update({'bar': None, 'cax': None, 'cid': None})
 
-            def _add_contour_colorbar(contour_artist, measurement_label):
-                """Add a continuous Kamb sigma-level colour scale.
+            def _add_contour_colorbar(contour_artist):
+                """Add a continuous colour scale of the density contours.
 
                 The colourbar is drawn in its own axes, so it never changes the
                 stereonet axes size.  Its tick marks are the actual contour
@@ -4102,7 +4659,7 @@ class Stereonet:
                 _position_contour_colorbar()
                 mappable = cm.ScalarMappable(
                     norm=Normalize(vmin=vmin, vmax=vmax),
-                    cmap=getattr(contour_artist, 'cmap', cm.coolwarm))
+                    cmap=getattr(contour_artist, 'cmap', None) or cm.coolwarm)
                 mappable.set_array([])
                 cbar = ax.figure.colorbar(mappable, cax=cax)
                 cbar.set_ticks(levels)
@@ -4116,7 +4673,8 @@ class Stereonet:
                 cbar.ax.tick_params(
                     labelsize=7, labelleft=True, labelright=False,
                     left=True, right=False, pad=3)
-                cbar.set_label('Kamb contours (σ level)', fontsize=8, labelpad=8)
+                cbar.set_label(next(bar_label for value, _label, bar_label in CONTOUR_METHODS
+                                    if value == contour_options[0]), fontsize=8, labelpad=8)
                 contour_colorbar['bar'] = cbar
                 contour_colorbar['cid'] = ax.figure.canvas.mpl_connect(
                     'resize_event', lambda event: _position_contour_colorbar())
@@ -4139,7 +4697,17 @@ class Stereonet:
                     except Exception:
                         contour_artist.set_visible(False)
 
+            # Categories currently shown (kept up to date for the Analysis
+            # tools, which are notified through visibility_hooks).
+            visible_categories_ref = [set(category_values)]
+            visibility_hooks = []
+
             def _update_visible_contours(visible_state=None):
+                visible_categories_ref[0] = (
+                    set(category_values) if visible_state is None
+                    else {category for category, visible in visible_state.items() if visible})
+                for hook in visibility_hooks:
+                    hook()
                 for contour_artist in list(contour_artists):
                     _remove_contour_artist(contour_artist)
                 contour_artists[:] = []
@@ -4149,36 +4717,28 @@ class Stereonet:
                     ax.figure.canvas.draw_idle()
                     return
 
-                if visible_state is None:
-                    visible_categories = set(category_values)
-                else:
-                    visible_categories = {category for category, visible in visible_state.items() if visible}
+                visible_categories = visible_categories_ref[0]
+                contour_cmap = get_cmap(
+                    stereoConfig.get('contourColourRamp') or 'coolwarm',
+                    _cfg_bool(stereoConfig.get('contourRampReverse')))
+                method, sigma, filled = contour_options
 
-                if show_planes and has_planes:
-                    idx = [i for i, category in enumerate(plane_categories)
-                           if category in visible_categories]
-                    if len(idx) >= 2:
-                        contour_artist = ax.density_contour(
-                            [plane_strikes[i] for i in idx],
-                            [plane_dips[i] for i in idx],
-                            measurement='poles', cmap=cm.coolwarm,
-                            method='exponential_kamb', sigma=1.5,
-                            linewidths=0.6, alpha=0.9, zorder=2)
-                        contour_artists.append(contour_artist)
-                        _add_contour_colorbar(contour_artist, 'Pole')
-
-                if show_linears and has_linears:
-                    idx = [i for i, category in enumerate(linear_categories)
-                           if category in visible_categories]
-                    if len(idx) >= 2:
-                        contour_artist = ax.density_contour(
-                            [linear_plunges[i] for i in idx],
-                            [linear_bearings[i] for i in idx],
-                            measurement='lines', cmap=cm.coolwarm,
-                            method='exponential_kamb', sigma=1.5,
-                            linewidths=0.6, alpha=0.9, zorder=2)
-                        contour_artists.append(contour_artist)
-                        _add_contour_colorbar(contour_artist, 'Lineation')
+                for shown, kind, categories, values1, values2 in (
+                        (show_planes and has_planes, 'poles', plane_categories, plane_strikes, plane_dips),
+                        (show_linears and has_linears, 'lines', linear_categories, linear_plunges,
+                         linear_bearings)):
+                    idx = [i for i, category in enumerate(categories) if category in visible_categories]
+                    if not shown or len(idx) < 2:
+                        continue
+                    data = ([values1[i] for i in idx], [values2[i] for i in idx])
+                    contour_kwargs = dict(measurement=kind, cmap=contour_cmap, method=method, sigma=sigma)
+                    if filled:
+                        contour_artists.append(ax.density_contourf(*data, alpha=0.45, zorder=1.5,
+                                                                   **contour_kwargs))
+                    contour_artist = ax.density_contour(*data, linewidths=0.6, alpha=0.9, zorder=2,
+                                                        **contour_kwargs)
+                    contour_artists.append(contour_artist)
+                    _add_contour_colorbar(contour_artist)
 
                 ax.figure.canvas.draw_idle()
 
@@ -4253,32 +4813,22 @@ class Stereonet:
                                      alpha=0)
 
             def _classification_legend_title():
-                if not classification_field:
-                    return 'Classification'
-                for _layer in layers:
-                    if _layer.type() != QgsMapLayer.LayerType.VectorLayer:
-                        continue
-                    _idx = _layer.fields().lookupField(classification_field)
-                    if _idx == -1:
-                        continue
-                    try:
-                        _alias = _layer.attributeAlias(_idx) or ''
-                    except Exception:
-                        _alias = ''
-                    return _alias if _alias else classification_field
-                return classification_field or 'Classification'
+                return _field_alias(classification_field) if classification_field else 'Classification'
 
             export_legend_artists = {}
             if classification_enabled and len(category_values) > 1:
                 legend_handles = []
                 legend_labels = []
+                # With colour by value, the category swatches show the symbol
+                # shape only, in grey.
+                swatch_colour = VALUE_LEGEND_COLOUR if colour_mappable is not None else None
                 for category in category_values:
                     style = category_styles.get(category, self._default_category_style(0))
                     legend_handles.append(Line2D(
                         [0], [0], linestyle='none',
                         marker=style.get('marker', 'o'),
-                        markerfacecolor=style.get('color', '#000000'),
-                        markeredgecolor=style.get('color', '#000000'),
+                        markerfacecolor=swatch_colour or style.get('color', '#000000'),
+                        markeredgecolor=swatch_colour or style.get('color', '#000000'),
                         markersize=max(4.0, float(style.get('markersize', 5))),
                         alpha=float(style.get('alpha', 1.0))))
                     legend_labels.append(f'{category} (n={category_counts.get(category, 0)})')
@@ -4327,6 +4877,8 @@ class Stereonet:
                     # Keep the legend label text black when styles are edited;
                     # only the marker handle should inherit the category colour.
                     label_text.set_color('black')
+                    if swatch_colour:
+                        handle._value_colour = swatch_colour
                     export_legend_artists[category] = [
                         {'artist': handle, 'role': 'marker'},
                         {'artist': label_text, 'role': 'legend_label'},
@@ -4415,20 +4967,43 @@ class Stereonet:
                 _current_indices = [[]]
                 _shift_held = [False]
 
-                def _update_selection(indices):
+                plotted_layers = list({lyr.id(): lyr for lyr, _ in sel_fids}.values())
+                index_of_feature = {(lyr.id(), fid): i for i, (lyr, fid) in enumerate(sel_fids)}
+                record_selection = [None]  # set once the Selections section exists
+
+                def _highlight(indices):
                     _current_indices[0] = indices
                     if indices:
                         sel_plot.set_data(pts[indices, 0], pts[indices, 1])
                     else:
                         sel_plot.set_data([], [])
                     fig.canvas.draw_idle()
-                    layer_sel = defaultdict(list)
+
+                def _update_selection(indices):
+                    _highlight(indices)
+                    fids_by_layer = defaultdict(list)
                     for i in indices:
                         lyr, fid = sel_fids[i]
-                        layer_sel[id(lyr)].append(fid)
-                    all_layers = {id(lyr): lyr for lyr, _ in sel_fids}
-                    for lid, lyr in all_layers.items():
-                        lyr.selectByIds(layer_sel[lid]) if lid in layer_sel else lyr.removeSelection()
+                        fids_by_layer[lyr.id()].append(fid)
+                    for lyr in plotted_layers:
+                        if lyr.id() in fids_by_layer:
+                            lyr.selectByIds(fids_by_layer[lyr.id()])
+                        else:
+                            lyr.removeSelection()
+                    if record_selection[0] is not None:
+                        record_selection[0](dict(fids_by_layer))
+
+                def _restore_selection(fids_by_layer):
+                    """Select a recalled selection again, on the layers and the plot."""
+                    for lyr in plotted_layers:
+                        fids = fids_by_layer.get(lyr.id())
+                        if fids:
+                            lyr.selectByIds(fids)
+                        else:
+                            lyr.removeSelection()
+                    _highlight([index_of_feature[(layer_id, fid)]
+                                for layer_id, fids in fids_by_layer.items() for fid in fids
+                                if (layer_id, fid) in index_of_feature])
 
                 def _on_lasso(verts):
                     pts_axes = ax.transAxes.inverted().transform(
@@ -4483,15 +5058,36 @@ class Stereonet:
 
                 # Let the plot selection (lasso, click, or shift-click, all
                 # wired above) double as a QGIS layer filter.
-                self._add_layer_filter_section(
-                    fig, list({id(lyr): lyr for lyr, _ in sel_fids}.values()),
-                    self.contourPlot)
+                record_selection[0] = self._add_selection_section(
+                    fig, plotted_layers, _restore_selection)
+                self._add_layer_filter_section(fig, plotted_layers, self.contourPlot)
+
+            # Analysis tools: planes = bearing planes in that mode (else the
+            # plane data), lines = lineations, as plotted.
+            analysis_sources = {}
+            if show_bearing_planes and has_bearing_planes:
+                analysis_sources['planes'] = (strikesref, dipsref, ref_categories, ref_feature_ids)
+            elif (show_planes or show_bearing_planes) and has_planes:
+                analysis_sources['planes'] = (plane_strikes, plane_dips, plane_categories,
+                                              plane_feature_ids)
+            if show_linears and has_linears:
+                analysis_sources['lines'] = (linear_plunges, linear_bearings, linear_categories,
+                                             linear_feature_ids)
+            self._stereonet_analysis = self._add_analysis_section(
+                fig, ax,
+                {source: dict(zip(('v1', 'v2', 'categories', 'ids'), data))
+                 for source, data in analysis_sources.items()},
+                qa_records, category_styles, lambda: visible_categories_ref[0], visibility_hooks,
+                contour_options)
 
             ax.set_title(layer.name() + " [# " + str(len(iter)) + "]", pad=24)
             plt.show()
 
         else:
-            self.iface.messageBar().pushMessage("No data selected, or no structural data found: first select a layer with structural info, then select the points that you wish to plot", level=Qgis.MessageLevel.Warning, duration=5)
+            self.iface.messageBar().pushMessage(
+                "No structural data found: select a layer with structural fields (all its features "
+                "are plotted, or only the selected ones if any).",
+                level=Qgis.MessageLevel.Warning, duration=5)
         
     def fieldExists(self, layer, fieldnames):
         """Backward-compatible wrapper for older internal calls."""
